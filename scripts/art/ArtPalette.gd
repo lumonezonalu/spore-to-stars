@@ -4,8 +4,8 @@ extends RefCounted
 ## Supercell-inspired vibrant color hierarchy for all 4 evolutionary stages,
 ## 3 affinity axes, UI chrome, alien worlds, and the Void Dreadnought Boss.
 
-const FONT_PATH := "res://assets/fonts/DejaVuSans-Bold.ttf"
-const _CACHED_FONT: Font = preload("res://assets/fonts/DejaVuSans-Bold.ttf")
+const FONT_PATH := "res://assets/fonts/NotoSansSC-Bold.otf"
+const _CACHED_FONT: Font = preload("res://assets/fonts/NotoSansSC-Bold.otf")
 
 # Core outline & ink colors (PRD 6.3 contract)
 const OUTLINE := Color("#141A2E")
@@ -44,7 +44,7 @@ const BTN_PURPLE := Color("#9A5BFF")
 const BTN_CYAN := Color("#18CFCF")
 const BTN_GRAY := Color("#64748B")
 
-# Stage 1: Tidepool Spore (luminous sunlit cyan tidepool)
+# Stage 1: Tidepool Spore & Oceanic Evolution V2.0
 const S1_OUTER := Color("#0A3F59")
 const S1_INNER := Color("#1994AE")
 const S1_LIGHT := Color("#36C4D8")
@@ -55,6 +55,47 @@ const S1_NUTRIENT_GREEN := Color("#4EF076")
 const S1_NUTRIENT_GOLD := Color("#FFD93D")
 const S1_MICROBE_SMALL := Color("#60E6D4")
 const S1_PREDATOR := Color("#FF465C")
+
+# Ocean V2.0 depth gradient, biomes, sonar, shore & Leviathan palette
+const S1_DEEP_TRENCH := Color("#061B36")
+const S1_MID_REEF := Color("#0E5B7B")
+const S1_SHALLOW_CYAN := Color("#22B9CC")
+const S1_SUNLIT_EMERALD := Color("#3CEAC5")
+const S1_SUNBEAM_GOLD := Color("#FFF2A6")
+const S1_CAUSTIC_GLOW := Color("#9BF6FF")
+const S1_KELP_DARK := Color("#0D694D")
+const S1_KELP_MID := Color("#1EA86D")
+const S1_KELP_LIGHT := Color("#4EEB9C")
+const S1_KELP_HALO := Color("#34D399")
+const S1_CORAL_PINK := Color("#FF6B9E")
+const S1_CORAL_ORANGE := Color("#FF8B4C")
+const S1_CURRENT_FLOW := Color("#7CF7FF")
+const S1_SONAR_CYAN := Color("#22E8F5")
+const S1_SONAR_GOLD := Color("#FFD852")
+const S1_SHORE_SAND := Color("#F4D489")
+const S1_SHORE_SAND_LIGHT := Color("#FDEBB9")
+const S1_SHORE_FOAM := Color("#E0FCFF")
+const S1_SHORE_BEACON := Color("#FFE047")
+const S1_DIATOM := Color("#6EE7B7")
+const S1_JELLY := Color("#F472B6")
+const S1_STALKER := Color("#F95738")
+const S1_KIN := Color("#38E8FF")
+const S1_THERMAL_VENT := Color("#FF9F1C")
+const S1_LEVIATHAN_HULL := Color("#241242")
+const S1_LEVIATHAN_ARMOR := Color("#4E1B6E")
+const S1_LEVIATHAN_CRIMSON := Color("#E11D48")
+const S1_LEVIATHAN_CORE := Color("#FF2A6D")
+const S1_LEVIATHAN_SHIELD := Color("#A855F7")
+
+# Stage 1 Ocean V2.0 Subspecies accent colors
+const SUB_LUMINOUS_EEL := Color("#22F2FF")
+const SUB_VENOM_CORAL := Color("#FF5C93")
+const SUB_ABYSS_MAW := Color("#9333EA")
+const SUB_SOLAR_CRYSTAL := Color("#34F5A5")
+const SUB_PHANTOM_RAY := Color("#38BDF8")
+const SUB_IRON_NAUTILUS := Color("#10B981")
+const SUB_SONIC_DOLPHIN := Color("#06B6D4")
+const SUB_CRIMSON_SHARK := Color("#FF3B4E")
 
 # Stage 2: Land Creature & Tribe (sunlit emerald meadow & golden obelisk)
 const S2_OUTER := Color("#267C46")
@@ -140,12 +181,34 @@ static func get_affinity_secondary(affinity: String) -> Color:
 			return UI_PANEL_BORDER
 
 
+static func get_subspecies_color(sub_id: String) -> Color:
+	match sub_id.to_lower():
+		"luminous_eel":
+			return SUB_LUMINOUS_EEL
+		"venom_coral":
+			return SUB_VENOM_CORAL
+		"abyss_maw":
+			return SUB_ABYSS_MAW
+		"solar_crystal":
+			return SUB_SOLAR_CRYSTAL
+		"phantom_ray":
+			return SUB_PHANTOM_RAY
+		"iron_nautilus":
+			return SUB_IRON_NAUTILUS
+		"sonic_dolphin":
+			return SUB_SONIC_DOLPHIN
+		"crimson_shark":
+			return SUB_CRIMSON_SHARK
+		_:
+			return S1_SONAR_CYAN
+
+
 static func get_stage_bg_colors(stage: int) -> Dictionary:
 	match stage:
 		1:
 			return {
-				"outer": S1_OUTER,
-				"inner": S1_INNER,
+				"outer": S1_DEEP_TRENCH,
+				"inner": S1_MID_REEF,
 				"accent": S1_ACCENT,
 			}
 		2:
@@ -168,8 +231,8 @@ static func get_stage_bg_colors(stage: int) -> Dictionary:
 			}
 		_:
 			return {
-				"outer": S1_OUTER,
-				"inner": S1_INNER,
+				"outer": S1_DEEP_TRENCH,
+				"inner": S1_MID_REEF,
 				"accent": S1_ACCENT,
 			}
 

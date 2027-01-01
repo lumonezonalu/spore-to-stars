@@ -51,6 +51,12 @@ func _draw() -> void:
 		var g_col: Color = _state.get("guide_color", ArtPalette.GOLD)
 		_draw_guide_arrow(player_pos, g_target, g_col, anim_t)
 
+	# Stage 1 Vision Radar Pings (organ_vision / active Boss / shore / kin edge pips around player)
+	if stage == 1:
+		var radar_pings: Array = _state.get("radar_pings", [])
+		if not radar_pings.is_empty():
+			_draw_stage1_radar_pings(player_pos, radar_pings, anim_t)
+
 
 # ==============================================================================
 # STAGE 2: CENTRAL CIVILIZATION OBELISK
@@ -117,7 +123,7 @@ func _draw_obelisk(ob: Dictionary, anim_t: float) -> void:
 func _draw_alien_world(w: Dictionary, anim_t: float) -> void:
 	var pos: Vector2 = w.get("pos", Vector2.ZERO)
 	var wid: String = String(w.get("id", ""))
-	var wname: String = String(w.get("name", "WORLD"))
+	var wname: String = String(w.get("name", "异星"))
 	var ckey: String = String(w.get("color_key", wid))
 	var harvested: bool = bool(w.get("harvested", false))
 	var progress: float = clampf(float(w.get("progress", 0.0)), 0.0, 1.0)
@@ -188,16 +194,31 @@ func _draw_entity(ent: Dictionary, anim_t: float) -> void:
 	var radius: float = float(ent.get("radius", 14.0))
 	var hp_ratio: float = float(ent.get("hp_ratio", 1.0))
 	var hit_flash: float = float(ent.get("hit_flash", 0.0))
+	var player_tier: int = int(_state.get("player_tier", _state.get("ocean_tier", 0)))
 
 	match kind:
 		"nutrient_green":
 			_draw_nutrient_green(pos, radius, anim_t)
 		"nutrient_gold":
 			_draw_nutrient_gold(pos, radius, anim_t)
+		"plankton_diatom":
+			_draw_plankton_diatom(pos, radius, anim_t)
 		"microbe_small":
 			_draw_microbe_small(pos, rot, radius, anim_t, hit_flash)
+		"sting_jelly":
+			_draw_sting_jelly(pos, radius, hp_ratio, anim_t, hit_flash)
 		"microbe_predator":
-			_draw_microbe_predator(pos, rot, radius, hp_ratio, anim_t, hit_flash)
+			var pred_danger: bool = bool(ent.get("dangerous", false)) or (ent.has("tier") and int(ent.get("tier", 2)) > player_tier)
+			_draw_microbe_predator(pos, rot, radius, hp_ratio, anim_t, hit_flash, pred_danger)
+		"reef_stalker":
+			var stalk_danger: bool = bool(ent.get("dangerous", false)) or (int(ent.get("tier", 3)) > player_tier)
+			_draw_reef_stalker(pos, rot, radius, hp_ratio, anim_t, hit_flash, stalk_danger)
+		"ocean_kin":
+			_draw_ocean_kin(ent, anim_t)
+		"abyssal_leviathan", "ocean_boss":
+			_draw_abyssal_leviathan_boss(ent, anim_t)
+		"thermal_vent":
+			_draw_thermal_vent(pos, radius, anim_t)
 		"energy_crystal":
 			_draw_energy_crystal(pos, radius, hp_ratio, anim_t, hit_flash)
 		"tribal_beast":
@@ -255,10 +276,71 @@ func _draw_microbe_small(pos: Vector2, rot: float, r: float, anim_t: float, hit_
 	SupercellDraw.draw_cute_eye(self, pos + fwd * (r * 0.38) - right * (r * 0.34), 3.0, fwd)
 
 
-func _draw_microbe_predator(pos: Vector2, rot: float, r: float, hp_ratio: float, anim_t: float, hit_flash: float) -> void:
+func _draw_plankton_diatom(pos: Vector2, r: float, anim_t: float) -> void:
+	var rot: float = anim_t * 0.7 + pos.x * 0.03
+	var pulse: float = 1.0 + sin(anim_t * 4.2 + pos.y * 0.05) * 0.08
+	var rr: float = r * pulse
+	# Soft luminous emerald-gold halo
+	draw_circle(pos, rr * 1.55, Color(ArtPalette.S1_DIATOM.r, ArtPalette.S1_DIATOM.g, ArtPalette.S1_DIATOM.b, 0.20))
+	# Translucent geometric diatom 6-point silica star-cell
+	SupercellDraw.draw_star(self, pos, rr * 1.18, rr * 0.68, 6, ArtPalette.S1_DIATOM, ArtPalette.OUTLINE, 2.2, rot)
+	# Inner golden silica hexagon & geometric ribs
+	var hex: PackedVector2Array = SupercellDraw.make_regular_polygon(pos, rr * 0.56, 6, rot)
+	SupercellDraw.draw_outlined_polygon(self, hex, Color("#A7F3D0"), ArtPalette.OUTLINE, 1.5)
+	for i in range(3):
+		var a: float = rot + float(i) * PI / 3.0
+		var d := Vector2(cos(a), sin(a)) * (rr * 0.64)
+		draw_line(pos - d, pos + d, ArtPalette.S1_NUTRIENT_GOLD, 1.6, true)
+	draw_circle(pos, rr * 0.24, Color("#FEF9C3"))
+
+
+func _draw_sting_jelly(pos: Vector2, r: float, hp_ratio: float, anim_t: float, hit_flash: float) -> void:
+	var pulse: float = sin(anim_t * 4.8 + pos.x * 0.04)
+	var bell_rx: float = r * (1.05 + pulse * 0.14)
+	var bell_ry: float = r * (0.86 - pulse * 0.10)
+	var bell_pos: Vector2 = pos + Vector2(0.0, -pulse * 3.0)
+
+	# Faint bioluminescent sting aura
+	draw_circle(bell_pos, r * 1.52, Color(ArtPalette.S1_JELLY.r, ArtPalette.S1_JELLY.g, ArtPalette.S1_JELLY.b, 0.18))
+
+	# 5 waving stinging pink-violet tentacles trailing beneath the bell
+	var tent_col: Color = Color.WHITE if hit_flash > 0.02 else Color("#E879F9")
+	for t_i in range(5):
+		var frac_x: float = (float(t_i) - 2.0) * 0.36
+		var anchor: Vector2 = bell_pos + Vector2(frac_x * bell_rx, bell_ry * 0.52)
+		var t_pts := PackedVector2Array()
+		for k in range(6):
+			var fk: float = float(k) / 5.0
+			var sway: float = sin(anim_t * 7.5 + float(t_i) * 1.1 - fk * 4.2) * (6.5 * fk)
+			t_pts.append(anchor + Vector2(sway, fk * r * 1.48))
+		draw_polyline(t_pts, ArtPalette.OUTLINE, 4.4, true)
+		draw_polyline(t_pts, tent_col if (t_i % 2 == 0) else ArtPalette.S1_SONAR_CYAN, 2.2, true)
+
+	# Translucent pulsing jellyfish umbrella bell
+	var bell_col: Color = Color.WHITE if hit_flash > 0.02 else Color(ArtPalette.S1_JELLY.r, ArtPalette.S1_JELLY.g, ArtPalette.S1_JELLY.b, 0.88)
+	SupercellDraw.draw_outlined_ellipse(self, bell_pos, bell_rx, bell_ry, 0.0, bell_col, ArtPalette.OUTLINE, 2.8, true)
+	if hit_flash <= 0.02:
+		# Glowing lilac inner core & ruffled bell rim dots
+		draw_circle(bell_pos + Vector2(0.0, bell_ry * 0.12), r * 0.42, Color(0.96, 0.82, 1.0, 0.62))
+		for rd in range(4):
+			var rx_off: float = (float(rd) - 1.5) * bell_rx * 0.44
+			draw_circle(bell_pos + Vector2(rx_off, bell_ry * 0.68), 2.8, Color("#FCE7F3"))
+		# Cute slightly mischievous jelly eyes
+		SupercellDraw.draw_cute_eye(self, bell_pos + Vector2(-r * 0.30, 0.0), 3.2, Vector2.DOWN, Color("#701A75"))
+		SupercellDraw.draw_cute_eye(self, bell_pos + Vector2(r * 0.30, 0.0), 3.2, Vector2.DOWN, Color("#701A75"))
+
+	if hp_ratio < 0.99:
+		SupercellDraw.draw_hp_bar(self, bell_pos + Vector2(0.0, -bell_ry - 12.0), r * 1.9, 5.5, hp_ratio, ArtPalette.DANGER)
+
+
+func _draw_microbe_predator(pos: Vector2, rot: float, r: float, hp_ratio: float, anim_t: float, hit_flash: float, dangerous: bool = false) -> void:
 	var fwd: Vector2 = Vector2(cos(rot), sin(rot))
 	var right: Vector2 = Vector2(-fwd.y, fwd.x)
 	var col: Color = Color.WHITE if hit_flash > 0.02 else ArtPalette.S1_PREDATOR
+
+	if dangerous:
+		var warn_a: float = 0.42 + 0.32 * sin(anim_t * 8.0)
+		draw_arc(pos, r * 1.48, 0.0, TAU, 28, Color(ArtPalette.DANGER.r, ArtPalette.DANGER.g, ArtPalette.DANGER.b, warn_a), 2.6, true)
 
 	SupercellDraw.draw_shadow_ellipse(self, pos + Vector2(0.0, r * 0.85), r * 0.98, r * 0.42, 0.26)
 	# Spiky radial outer ring
@@ -293,6 +375,311 @@ func _draw_microbe_predator(pos: Vector2, rot: float, r: float, hp_ratio: float,
 
 	if hp_ratio < 0.99:
 		SupercellDraw.draw_hp_bar(self, pos + Vector2(0.0, -r - 12.0), r * 1.9, 6.0, hp_ratio, ArtPalette.DANGER)
+
+
+func _draw_reef_stalker(pos: Vector2, rot: float, r: float, hp_ratio: float, anim_t: float, hit_flash: float, dangerous: bool) -> void:
+	var fwd: Vector2 = Vector2(cos(rot), sin(rot))
+	var right: Vector2 = Vector2(-fwd.y, fwd.x)
+	var base_col: Color = Color.WHITE if hit_flash > 0.02 else ArtPalette.S1_STALKER
+	var armor_col: Color = Color.WHITE if hit_flash > 0.02 else Color("#991B1B")
+
+	# Pulsing red size-warning danger ring when higher tier than player!
+	if dangerous:
+		var warn_a: float = 0.45 + 0.35 * sin(anim_t * 7.5)
+		draw_circle(pos, r * 1.56, Color(ArtPalette.DANGER.r, ArtPalette.DANGER.g, ArtPalette.DANGER.b, 0.14 * warn_a))
+		SupercellDraw.draw_dashed_circle(self, pos, r * 1.48, Color(ArtPalette.DANGER.r, ArtPalette.DANGER.g, ArtPalette.DANGER.b, warn_a), 3.0, 14, anim_t * 1.2)
+
+	SupercellDraw.draw_shadow_ellipse(self, pos + Vector2(0.0, r * 0.92), r * 1.25, r * 0.46, 0.28)
+
+	# Muscular swishing predatory tail + forked caudal fluke
+	var wag: float = sin(anim_t * 9.0 + pos.x * 0.04) * (r * 0.34)
+	var t_mid: Vector2 = pos - fwd * (r * 1.05) + right * (wag * 0.45)
+	var t_end: Vector2 = pos - fwd * (r * 1.95) + right * wag
+	SupercellDraw.draw_outlined_capsule(self, pos - fwd * (r * 0.60), t_mid, r * 0.44, base_col, ArtPalette.OUTLINE, 2.8)
+	SupercellDraw.draw_outlined_capsule(self, t_mid, t_end, r * 0.24, armor_col, ArtPalette.OUTLINE, 2.4)
+	for sd in [-1.0, 1.0]:
+		var fluke := PackedVector2Array([
+			t_end + fwd * (r * 0.16),
+			t_end - fwd * (r * 0.68) + right * (sd * r * 0.85),
+			t_end - fwd * (r * 0.26) + right * (sd * r * 0.22),
+		])
+		SupercellDraw.draw_outlined_polygon(self, fluke, armor_col, ArtPalette.OUTLINE, 2.4)
+
+	# Swept armored pectoral fins
+	for sd in [-1.0, 1.0]:
+		var pfin := PackedVector2Array([
+			pos + fwd * (r * 0.32) + right * (sd * r * 0.48),
+			pos - fwd * (r * 0.32) + right * (sd * r * 1.48),
+			pos - fwd * (r * 0.68) + right * (sd * r * 0.48),
+		])
+		SupercellDraw.draw_outlined_polygon(self, pfin, armor_col, ArtPalette.OUTLINE, 2.6)
+
+	# Fierce snapping jaws & double rows of sharp teeth at snout
+	var chomp: float = absf(sin(anim_t * 8.5)) * 0.22
+	for sd in [-1.0, 1.0]:
+		var j_base: Vector2 = pos + fwd * (r * 1.05) + right * (sd * r * (0.34 + chomp * 0.35))
+		var fang := PackedVector2Array([
+			j_base - right * (sd * 4.5),
+			j_base + fwd * (r * 0.48) - right * (sd * 2.5),
+			j_base + right * (sd * 4.2),
+		])
+		SupercellDraw.draw_outlined_polygon(self, fang, Color("#FFF7ED"), ArtPalette.OUTLINE, 2.0)
+
+	# Sleek armored torpedo fish torso
+	SupercellDraw.draw_outlined_ellipse(self, pos, r * 1.24, r * 0.86, rot, base_col, ArtPalette.OUTLINE, 3.4, true)
+
+	# Jagged armored dorsal fin crest & tiger predator stripes
+	var dorsal := PackedVector2Array([
+		pos + fwd * (r * 0.42),
+		pos - fwd * (r * 0.20) + right * (r * 0.36),
+		pos - fwd * (r * 0.78),
+		pos - fwd * (r * 0.20) - right * (r * 0.36),
+	])
+	SupercellDraw.draw_outlined_polygon(self, dorsal, armor_col, ArtPalette.OUTLINE, 2.2)
+	if hit_flash <= 0.02:
+		for k in range(3):
+			var sp: Vector2 = pos + fwd * (r * (0.30 - float(k) * 0.34))
+			draw_line(sp + right * (r * 0.44), sp + right * (r * 0.76), ArtPalette.APEX_GOLD, 2.8, true)
+			draw_line(sp - right * (r * 0.44), sp - right * (r * 0.76), ArtPalette.APEX_GOLD, 2.8, true)
+
+	# Fierce predatory eyes & scowling brows
+	var e1: Vector2 = pos + fwd * (r * 0.54) + right * (r * 0.38)
+	var e2: Vector2 = pos + fwd * (r * 0.54) - right * (r * 0.38)
+	SupercellDraw.draw_cute_eye(self, e1, r * 0.20, fwd, Color("#7F1D1D"))
+	SupercellDraw.draw_cute_eye(self, e2, r * 0.20, fwd, Color("#7F1D1D"))
+	draw_line(e1 + fwd * 4.5 - right * 4.5, e1 + fwd * 1.5 + right * 5.5, ArtPalette.OUTLINE, 2.8, true)
+	draw_line(e2 + fwd * 4.5 + right * 4.5, e2 + fwd * 1.5 - right * 5.5, ArtPalette.OUTLINE, 2.8, true)
+
+	if hp_ratio < 0.99 or dangerous:
+		SupercellDraw.draw_hp_bar(self, pos + Vector2(0.0, -r - 14.0), r * 2.2, 6.5, hp_ratio, ArtPalette.DANGER)
+
+
+func _draw_ocean_kin(ent: Dictionary, anim_t: float) -> void:
+	var pos: Vector2 = ent.get("pos", Vector2.ZERO)
+	var rot: float = float(ent.get("rot", -PI * 0.5))
+	var r: float = maxf(13.0, float(ent.get("radius", 16.5)))
+	var kin_state: String = String(ent.get("kin_state", ent.get("state", "available")))
+	var k_name: String = String(ent.get("name", ""))
+	var fwd: Vector2 = Vector2(cos(rot), sin(rot))
+	var right: Vector2 = Vector2(-fwd.y, fwd.x)
+
+	# Pulsing concentric cyan sonar halo so player spots ocean kin immediately
+	for s_i in range(2):
+		var sp: float = fmod(anim_t * 0.72 + float(s_i) * 0.5, 1.0)
+		var sr: float = lerpf(r * 1.15, r * 2.45, sp)
+		var sa: float = (1.0 - sp) * 0.58
+		draw_arc(pos, sr, 0.0, TAU, 32, Color(ArtPalette.S1_SONAR_CYAN.r, ArtPalette.S1_SONAR_CYAN.g, ArtPalette.S1_SONAR_CYAN.b, sa), 2.5, true)
+	draw_circle(pos, r * 1.32, Color(ArtPalette.S1_SONAR_CYAN.r, ArtPalette.S1_SONAR_CYAN.g, ArtPalette.S1_SONAR_CYAN.b, 0.16))
+
+	# Friendly gently waving fins & streamlined cyan body
+	var wag: float = sin(anim_t * 8.5 + pos.x * 0.05) * 4.5
+	SupercellDraw.draw_outlined_capsule(self, pos - fwd * (r * 0.72), pos - fwd * (r * 1.62) + right * wag, r * 0.24, ArtPalette.S1_KIN, ArtPalette.OUTLINE, 2.0)
+	for sd in [-1.0, 1.0]:
+		var ftip: Vector2 = pos - fwd * (r * 0.25) + right * (sd * r * 1.24)
+		var fin := PackedVector2Array([
+			pos + fwd * (r * 0.18) + right * (sd * r * 0.42),
+			ftip,
+			pos - fwd * (r * 0.58) + right * (sd * r * 0.42),
+		])
+		SupercellDraw.draw_outlined_polygon(self, fin, ArtPalette.lighten(ArtPalette.S1_KIN, 0.22), ArtPalette.OUTLINE, 2.0)
+
+	SupercellDraw.draw_outlined_ellipse(self, pos, r * 1.14, r * 0.88, rot, ArtPalette.S1_KIN, ArtPalette.OUTLINE, 2.8, true)
+	draw_circle(pos - fwd * (r * 0.18), r * 0.30, Color(0.88, 0.99, 1.0, 0.72))
+	SupercellDraw.draw_cute_eye(self, pos + fwd * (r * 0.44) + right * (r * 0.36), 3.8, fwd, Color("#0E7490"))
+	SupercellDraw.draw_cute_eye(self, pos + fwd * (r * 0.44) - right * (r * 0.36), 3.8, fwd, Color("#0E7490"))
+
+	# Floating communication / quest status icon above kin
+	var bob: float = sin(anim_t * 5.2 + pos.y * 0.04) * 3.5
+	var badge_pos: Vector2 = pos + Vector2(0.0, -r - 18.0 + bob)
+	var font: Font = UITheme.get_bold_font()
+	match kin_state:
+		"available":
+			SupercellDraw.draw_outlined_circle(self, badge_pos, 11.5, ArtPalette.S1_SONAR_GOLD, ArtPalette.OUTLINE, 2.5, true)
+			SupercellDraw.draw_outlined_text(self, font, badge_pos + Vector2(0.0, 5.5), "!", 15, ArtPalette.OUTLINE, Color(1.0, 1.0, 1.0, 0.8), 1)
+		"quest_given":
+			# Floating golden-cyan quest scroll / ring badge
+			var scroll_rect := Rect2(badge_pos - Vector2(10.0, 8.5), Vector2(20.0, 17.0))
+			SupercellDraw.draw_beveled_rect(self, scroll_rect, ArtPalette.S1_SONAR_CYAN, 5.0, ArtPalette.OUTLINE, 2.2, 2.5)
+			draw_line(badge_pos + Vector2(-5.5, -2.5), badge_pos + Vector2(5.5, -2.5), ArtPalette.OUTLINE, 2.0, true)
+			draw_line(badge_pos + Vector2(-5.5, 2.0), badge_pos + Vector2(3.5, 2.0), ArtPalette.OUTLINE, 2.0, true)
+			draw_arc(badge_pos, 14.5, 0.0, TAU, 20, Color(ArtPalette.S1_SONAR_GOLD.r, ArtPalette.S1_SONAR_GOLD.g, ArtPalette.S1_SONAR_GOLD.b, 0.72), 2.0, true)
+		"notified", "buddy":
+			# Glowing heart emblem celebrating friendship bond!
+			draw_circle(badge_pos, 13.0, Color(1.0, 0.42, 0.62, 0.26))
+			var sz: float = 8.2
+			draw_circle(badge_pos + Vector2(-sz * 0.34, -sz * 0.16), sz * 0.44, ArtPalette.OUTLINE)
+			draw_circle(badge_pos + Vector2(sz * 0.34, -sz * 0.16), sz * 0.44, ArtPalette.OUTLINE)
+			draw_colored_polygon(PackedVector2Array([badge_pos + Vector2(-sz * 0.78, -sz * 0.04), badge_pos + Vector2(sz * 0.78, -sz * 0.04), badge_pos + Vector2(0.0, sz * 0.92)]), ArtPalette.OUTLINE)
+			draw_circle(badge_pos + Vector2(-sz * 0.32, -sz * 0.16), sz * 0.34, ArtPalette.S1_CORAL_PINK)
+			draw_circle(badge_pos + Vector2(sz * 0.32, -sz * 0.16), sz * 0.34, ArtPalette.S1_CORAL_PINK)
+			draw_colored_polygon(PackedVector2Array([badge_pos + Vector2(-sz * 0.62, -sz * 0.05), badge_pos + Vector2(sz * 0.62, -sz * 0.05), badge_pos + Vector2(0.0, sz * 0.72)]), ArtPalette.S1_CORAL_PINK)
+
+	if not k_name.is_empty():
+		SupercellDraw.draw_outlined_text(self, font, pos + Vector2(0.0, r + 16.0), k_name, 10, ArtPalette.S1_ACCENT, ArtPalette.OUTLINE, 3)
+
+
+func _draw_abyssal_leviathan_boss(ent: Dictionary, anim_t: float) -> void:
+	var pos: Vector2 = ent.get("pos", Vector2.ZERO)
+	var rot: float = float(ent.get("rot", PI * 0.5))
+	var r: float = maxf(42.0, float(ent.get("radius", 48.0)))
+	var hp_ratio: float = float(ent.get("hp_ratio", 1.0))
+	var hit_flash: float = float(ent.get("hit_flash", 0.0))
+	var state: String = String(ent.get("state", "idle"))
+	var tele_dir: Vector2 = ent.get("telegraph_dir", Vector2.RIGHT)
+	var enraged: bool = bool(ent.get("enraged", ent.get("phase2", hp_ratio < 0.5)))
+	var shield_ratio: float = clampf(float(ent.get("shield_ratio", 0.0)), 0.0, 1.0)
+	var bname: String = String(ent.get("name", "深渊利维坦"))
+
+	var fwd: Vector2 = Vector2(cos(rot), sin(rot))
+	var right: Vector2 = Vector2(-fwd.y, fwd.x)
+
+	# 1. Red charge / lunge telegraph laser lane!
+	if state == "telegraph" or state == "charge_telegraph" or state == "dash_telegraph" or state == "lunge_telegraph":
+		var dir: Vector2 = tele_dir.normalized() if tele_dir.length_squared() > 0.001 else fwd
+		var warn_a: float = 0.55 + 0.42 * sin(anim_t * 24.0)
+		draw_line(pos, pos + dir * 320.0, Color(1.0, 0.18, 0.28, warn_a * 0.42), 18.0, true)
+		draw_line(pos, pos + dir * 320.0, Color(1.0, 0.34, 0.40, warn_a), 5.0, true)
+		draw_arc(pos, r * 1.56, 0.0, TAU, 40, Color(1.0, 0.24, 0.32, warn_a), 4.5, true)
+
+	# 2. Abyssal violet / enraged crimson boss aura
+	var aura_col: Color = Color(1.0, 0.14, 0.26, 0.26 + 0.08 * sin(anim_t * 8.0)) if enraged else Color(0.46, 0.14, 0.78, 0.22)
+	draw_circle(pos, r * (1.62 + sin(anim_t * 4.5) * 0.06), aura_col)
+
+	var hull_c: Color = Color.WHITE if hit_flash > 0.02 else ArtPalette.S1_LEVIATHAN_HULL
+	var armor_c: Color = Color.WHITE if hit_flash > 0.02 else (Color("#7A1136") if enraged else ArtPalette.S1_LEVIATHAN_ARMOR)
+	var spike_c: Color = ArtPalette.S1_LEVIATHAN_CORE if enraged else ArtPalette.S1_LEVIATHAN_SHIELD
+
+	# 3. Undulating segmented serpentine tail behind massive torso (4 armored segments + abyssal tail fluke)
+	var seg_prev: Vector2 = pos - fwd * (r * 0.65)
+	for seg in range(1, 5):
+		var fs: float = float(seg) / 4.0
+		var sway: float = sin(anim_t * (6.2 if enraged else 4.4) - fs * 4.2) * (r * 0.46 * fs)
+		var seg_pos: Vector2 = pos - fwd * (r * (0.65 + fs * 2.15)) + right * sway
+		var seg_r: float = lerpf(r * 0.64, r * 0.26, fs)
+		SupercellDraw.draw_outlined_capsule(self, seg_prev, seg_pos, seg_r, armor_c if (seg % 2 == 1) else hull_c, ArtPalette.OUTLINE, 3.2)
+		# Glowing dorsal spine spike on each tail segment
+		var sp_dir: Vector2 = (seg_pos - seg_prev).normalized()
+		var sp_perp := Vector2(-sp_dir.y, sp_dir.x)
+		var dspike := PackedVector2Array([
+			seg_pos - sp_perp * (seg_r * 0.42),
+			seg_pos - sp_dir * (seg_r * 0.85),
+			seg_pos + sp_perp * (seg_r * 0.42),
+		])
+		SupercellDraw.draw_outlined_polygon(self, dspike, spike_c, ArtPalette.OUTLINE, 2.0)
+		seg_prev = seg_pos
+
+	# Grand abyssal tail fin at tip of serpentine tail
+	for sd in [-1.0, 1.0]:
+		var tfin := PackedVector2Array([
+			seg_prev + fwd * (r * 0.14),
+			seg_prev - fwd * (r * 0.72) + right * (sd * r * 0.92),
+			seg_prev - fwd * (r * 0.30) + right * (sd * r * 0.22),
+		])
+		SupercellDraw.draw_outlined_polygon(self, tfin, spike_c, ArtPalette.OUTLINE, 2.4)
+
+	# 4. Massive sweeping abyssal pectoral wing-fins
+	for sd in [-1.0, 1.0]:
+		var wing := PackedVector2Array([
+			pos + fwd * (r * 0.48) + right * (sd * r * 0.52),
+			pos - fwd * (r * 0.12) + right * (sd * r * 1.65),
+			pos - fwd * (r * 0.82) + right * (sd * r * 1.15),
+			pos - fwd * (r * 0.65) + right * (sd * r * 0.46),
+		])
+		SupercellDraw.draw_outlined_polygon(self, wing, armor_c, ArtPalette.OUTLINE, 3.4)
+		if hit_flash <= 0.02:
+			draw_line(pos + right * (sd * r * 0.58), pos - fwd * (r * 0.10) + right * (sd * r * 1.48), spike_c, 3.0, true)
+
+	# 5. Gaping colossal abyssal maw with glowing crimson throat & rows of jagged fangs!
+	var jaw_open: float = 0.22 + absf(sin(anim_t * (7.5 if enraged else 4.2))) * 0.18
+	var maw_c: Vector2 = pos + fwd * (r * 0.92)
+	draw_circle(maw_c, r * 0.48, ArtPalette.S1_LEVIATHAN_CRIMSON if enraged else Color("#881337"))
+	for sd in [-1.0, 1.0]:
+		var m_arm := PackedVector2Array([
+			pos + fwd * (r * 0.52) + right * (sd * r * 0.52),
+			pos + fwd * (r * 1.38) + right * (sd * r * (0.42 + jaw_open * 0.65)),
+			pos + fwd * (r * 1.18) + right * (sd * r * (0.14 + jaw_open * 0.35)),
+			pos + fwd * (r * 0.56) + right * (sd * r * 0.22),
+		])
+		SupercellDraw.draw_outlined_polygon(self, m_arm, armor_c, ArtPalette.OUTLINE, 3.0)
+		# Jagged ivory fangs lining the mandibles
+		for f_i in range(2):
+			var fp: Vector2 = pos + fwd * (r * (0.96 + float(f_i) * 0.26)) + right * (sd * r * (0.28 + jaw_open * 0.40))
+			var fang := PackedVector2Array([
+				fp - fwd * 4.5,
+				fp - right * (sd * 11.0) + fwd * 4.5,
+				fp + fwd * 4.5,
+			])
+			SupercellDraw.draw_outlined_polygon(self, fang, Color("#FFF7ED"), ArtPalette.OUTLINE, 1.8)
+
+	# 6. Massive armored head/torso carapace + glowing dorsal spikes
+	SupercellDraw.draw_outlined_ellipse(self, pos, r * 1.12, r * 0.92, rot, hull_c, ArtPalette.OUTLINE, 4.0, true)
+	var crest: PackedVector2Array = SupercellDraw.make_regular_polygon(pos - fwd * (r * 0.08), r * 0.64, 6, rot)
+	SupercellDraw.draw_outlined_polygon(self, crest, armor_c, ArtPalette.OUTLINE, 2.8)
+
+	# Enraged crimson magma veins crackling over armor
+	if enraged and hit_flash <= 0.02:
+		for c in range(4):
+			var ca: float = rot + float(c) * PI * 0.5 + 0.4
+			var cd := Vector2(cos(ca), sin(ca))
+			draw_line(pos + cd * (r * 0.22), pos + cd * (r * 0.86), Color("#FF4D6D"), 3.2, true)
+
+	# Glowing menacing deep-sea eyes (4 abyssal eyes: 2 big primary + 2 secondary)
+	var eye_c: Color = ArtPalette.DANGER if enraged else ArtPalette.S1_LEVIATHAN_CORE
+	for sd in [-1.0, 1.0]:
+		var ep: Vector2 = pos + fwd * (r * 0.48) + right * (sd * r * 0.46)
+		SupercellDraw.draw_outlined_circle(self, ep, 7.5, eye_c, ArtPalette.OUTLINE, 2.2, true)
+		draw_circle(ep + fwd * 2.0, 2.6, Color("#FFF1F2"))
+		var ep2: Vector2 = pos + fwd * (r * 0.22) + right * (sd * r * 0.62)
+		SupercellDraw.draw_outlined_circle(self, ep2, 4.4, ArtPalette.GOLD if enraged else ArtPalette.S1_LEVIATHAN_SHIELD, ArtPalette.OUTLINE, 1.6, false)
+
+	# 7. Visible Suppression Shield Ring (reflects buddy-stripped shield %!)
+	var font: Font = UITheme.get_bold_font()
+	if shield_ratio > 0.01:
+		var sh_r: float = r * 1.38
+		var seg_count: int = clampi(int(ceil(shield_ratio * 4.5)), 1, 3)
+		var base_a: float = anim_t * 1.05
+		var span: float = TAU / float(seg_count)
+		for s in range(seg_count):
+			var a0: float = base_a + float(s) * span + 0.14
+			var a1: float = a0 + span - 0.28
+			draw_arc(pos, sh_r, a0, a1, 16, ArtPalette.OUTLINE, 10.5, true)
+			draw_arc(pos, sh_r, a0, a1, 16, ArtPalette.S1_LEVIATHAN_SHIELD, 6.2, true)
+			draw_arc(pos, sh_r, a0 + 0.08, a1 - 0.08, 12, Color("#F5D0FE"), 2.2, true)
+		var sh_txt: String = "深海护盾 %d%%" % int(round(shield_ratio * 100.0))
+		SupercellDraw.draw_outlined_text(self, font, pos + Vector2(0.0, r + 24.0), sh_txt, 12, Color("#E9D5FF"), ArtPalette.OUTLINE, 3)
+
+	# 8. Thick Boss HP bar + Chinese title
+	var bar_col: Color = ArtPalette.S1_LEVIATHAN_CRIMSON if enraged else ArtPalette.S1_LEVIATHAN_CORE
+	SupercellDraw.draw_hp_bar(self, pos + Vector2(0.0, -r - 22.0), 112.0, 11.0, hp_ratio, bar_col)
+	var tag: String = "%s [狂暴]" % bname if enraged else bname
+	SupercellDraw.draw_outlined_text(self, font, pos + Vector2(0.0, -r - 35.0), tag, 12, ArtPalette.GOLD if enraged else ArtPalette.UI_TEXT, ArtPalette.OUTLINE, 3)
+
+
+func _draw_thermal_vent(pos: Vector2, r: float, anim_t: float) -> void:
+	var rr: float = maxf(16.0, r)
+	var pulse: float = 0.88 + 0.12 * sin(anim_t * 5.2)
+
+	# Warm golden-orange hydrothermal glow aura
+	draw_circle(pos, rr * 1.95 * pulse, Color(ArtPalette.S1_THERMAL_VENT.r, ArtPalette.S1_THERMAL_VENT.g, ArtPalette.S1_THERMAL_VENT.b, 0.20))
+	# Seabed volcanic stone chimney ring
+	var rock: PackedVector2Array = SupercellDraw.make_regular_polygon(pos, rr * 1.05, 7, 0.3)
+	SupercellDraw.draw_outlined_polygon(self, rock, Color("#475569"), ArtPalette.OUTLINE, 3.0)
+	# Glowing molten vent core
+	SupercellDraw.draw_outlined_circle(self, pos, rr * 0.56, ArtPalette.S1_THERMAL_VENT, ArtPalette.OUTLINE, 2.4, false)
+	draw_circle(pos, rr * 0.30 * pulse, Color("#FEF08A"))
+
+	# Rising translucent hydrothermal plume rings & golden bubbles
+	for p_i in range(3):
+		var ph: float = fmod(anim_t * 0.85 + float(p_i) * 0.33, 1.0)
+		var pr: float = lerpf(rr * 0.42, rr * 1.85, ph)
+		var pa: float = sin(ph * PI) * 0.65
+		draw_arc(pos + Vector2(0.0, -ph * 26.0), pr, 0.0, TAU, 28, Color(1.0, 0.78, 0.28, pa), 3.0, true)
+	for b_i in range(6):
+		var bf: float = fmod(anim_t * 1.15 + float(b_i) * 0.17, 1.0)
+		var bx: float = sin(anim_t * 4.5 + float(b_i) * 2.1) * (rr * 0.55)
+		var by: float = -bf * (rr * 2.4)
+		var ba: float = (1.0 - bf) * 0.85
+		draw_circle(pos + Vector2(bx, by), lerpf(5.0, 2.2, bf), Color(1.0, 0.88, 0.42, ba))
 
 
 func _draw_energy_crystal(pos: Vector2, r: float, hp_ratio: float, anim_t: float, hit_flash: float) -> void:
@@ -517,12 +904,13 @@ func _draw_void_dreadnought_boss(ent: Dictionary, anim_t: float) -> void:
 	var bar_col: Color = ArtPalette.VOID_ENRAGED if phase2 else ArtPalette.VOID_CORE
 	SupercellDraw.draw_hp_bar(self, pos + Vector2(0.0, -r - 22.0), 108.0, 11.0, hp_ratio, bar_col)
 	var font: Font = UITheme.get_bold_font()
-	var tag: String = "VOID DREADNOUGHT [ENRAGED]" if phase2 else "VOID DREADNOUGHT"
-	SupercellDraw.draw_outlined_text(self, font, pos + Vector2(0.0, -r - 33.0), tag, 10, ArtPalette.GOLD if phase2 else ArtPalette.UI_TEXT, ArtPalette.OUTLINE, 3)
+	var bname: String = String(ent.get("name", "虚空无畏舰"))
+	var tag: String = "%s [狂暴]" % bname if phase2 else bname
+	SupercellDraw.draw_outlined_text(self, font, pos + Vector2(0.0, -r - 33.0), tag, 11, ArtPalette.GOLD if phase2 else ArtPalette.UI_TEXT, ArtPalette.OUTLINE, 3)
 
 
 # ==============================================================================
-# PROJECTILES & DIRECTIONAL GUIDE ARROW
+# PROJECTILES, DIRECTIONAL GUIDE ARROW & STAGE 1 VISION RADAR PINGS
 # ==============================================================================
 
 func _draw_projectile(proj: Dictionary, anim_t: float) -> void:
@@ -578,3 +966,63 @@ func _draw_guide_arrow(player_pos: Vector2, target_pos: Vector2, col: Color, ani
 	])
 	SupercellDraw.draw_outlined_polygon(self, shaft, col, ArtPalette.OUTLINE, 2.2)
 	SupercellDraw.draw_outlined_polygon(self, head, ArtPalette.lighten(col, 0.12), ArtPalette.OUTLINE, 2.4)
+
+
+func _draw_stage1_radar_pings(player_pos: Vector2, radar_pings: Array, anim_t: float) -> void:
+	var ring_r: float = 82.0
+	# Subtle translucent compass ring around player when vision radar / boss pings are active
+	draw_arc(player_pos, ring_r, 0.0, TAU, 44, Color(ArtPalette.S1_SONAR_CYAN.r, ArtPalette.S1_SONAR_CYAN.g, ArtPalette.S1_SONAR_CYAN.b, 0.18), 1.6, true)
+
+	for p_item in radar_pings:
+		if not (p_item is Dictionary):
+			continue
+		var ping := p_item as Dictionary
+		var dir: Vector2 = Vector2.ZERO
+		if ping.has("pos") and ping["pos"] is Vector2:
+			var diff: Vector2 = (ping["pos"] as Vector2) - player_pos
+			if diff.length() < 92.0:
+				continue
+			dir = diff.normalized()
+		elif ping.has("dir") and ping["dir"] is Vector2:
+			var d_raw: Vector2 = ping["dir"] as Vector2
+			if d_raw.length_squared() < 0.001:
+				continue
+			dir = d_raw.normalized()
+		else:
+			continue
+
+		var p_kind: String = String(ping.get("kind", ping.get("type", "kin"))).to_lower()
+		var col: Color = ArtPalette.S1_SONAR_CYAN
+		var is_major: bool = false
+		if ping.has("color") and ping["color"] is Color:
+			col = ping["color"] as Color
+		else:
+			match p_kind:
+				"danger", "giant", "predator", "stalker", "threat":
+					col = ArtPalette.DANGER
+				"kin", "ally", "buddy":
+					col = ArtPalette.S1_SONAR_CYAN
+				"boss", "leviathan", "shore", "landfall":
+					col = ArtPalette.GOLD
+					is_major = true
+				"sunbeam", "sun", "vent", "event":
+					col = ArtPalette.S1_SUNBEAM_GOLD
+				_:
+					col = ArtPalette.S1_SONAR_CYAN
+
+		var perp: Vector2 = Vector2(-dir.y, dir.x)
+		var pulse: float = 0.78 + 0.22 * sin(anim_t * (8.5 if p_kind == "danger" or is_major else 4.5))
+		var pip_r: float = ring_r + (6.0 if is_major else 0.0)
+		var base: Vector2 = player_pos + dir * pip_r
+		var sz: float = 8.5 if is_major else 6.2
+
+		# Crisp directional radar chevron pip
+		var pip := PackedVector2Array([
+			base + dir * sz,
+			base - dir * (sz * 0.55) + perp * (sz * 0.78),
+			base - dir * (sz * 0.55) - perp * (sz * 0.78),
+		])
+		var draw_col := Color(col.r, col.g, col.b, 0.92 * pulse)
+		var out_col := Color(ArtPalette.OUTLINE.r, ArtPalette.OUTLINE.g, ArtPalette.OUTLINE.b, 0.85 * pulse)
+		draw_circle(base, sz * 1.15, Color(col.r, col.g, col.b, 0.22 * pulse))
+		SupercellDraw.draw_outlined_polygon(self, pip, draw_col, out_col, 1.8)

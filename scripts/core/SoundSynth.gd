@@ -114,6 +114,21 @@ func play_defeat() -> void:
 	_vibrate(40)
 
 
+func play_sonar() -> void:
+	_play_stream("sonar", 0.03, -2.5)
+	_vibrate(16)
+
+
+func play_dash() -> void:
+	_play_stream("dash", 0.05, -3.0)
+	_vibrate(14)
+
+
+func play_mutate() -> void:
+	_play_stream("mutate", 0.02, -1.5)
+	_vibrate(32)
+
+
 ## 通用按名路由（便于 GameManager 直接转发 StageController.sfx_event）
 func play_by_name(sfx_name: String) -> void:
 	match sfx_name:
@@ -145,6 +160,12 @@ func play_by_name(sfx_name: String) -> void:
 			play_victory()
 		"defeat":
 			play_defeat()
+		"sonar":
+			play_sonar()
+		"dash":
+			play_dash()
+		"mutate":
+			play_mutate()
 		_:
 			play_button()
 
@@ -211,6 +232,9 @@ func _build_all_streams() -> void:
 	_streams["boss_hit"] = _synth_impact(0.16, 260.0, 72.0, 0.50)
 	_streams["victory"] = _synth_notes([523.25, 659.25, 783.99, 1046.50, 1318.51, 1567.98], 0.095, 0.50, "triangle")
 	_streams["defeat"] = _synth_notes([392.0, 349.23, 311.13, 233.08], 0.12, 0.44, "triangle")
+	_streams["sonar"] = _synth_sonar_ping(0.42)
+	_streams["dash"] = _synth_hydro_dash(0.24)
+	_streams["mutate"] = _synth_mutate_chord(0.48)
 
 
 func _make_wav(samples: PackedByteArray) -> AudioStreamWAV:
@@ -380,5 +404,89 @@ func _synth_laser_zap(duration: float) -> AudioStreamWAV:
 		phase += TAU * maxf(60.0, freq) / float(MIX_RATE)
 		var env := minf(1.0, t * 25.0) * pow(1.0 - t, 1.1)
 		var sample := (_osc(phase, "square") * 0.5 + sin(phase) * 0.5) * env * 0.46
+		data.encode_s16(i * 2, int(round(clampf(sample, -1.0, 1.0) * 32767.0)))
+	return _make_wav(data)
+
+
+## 清脆水下双声呐叮咚（双音高晶体泛音 + 柔和深海回响）
+func _synth_sonar_ping(duration: float) -> AudioStreamWAV:
+	var count := maxi(1, int(duration * float(MIX_RATE)))
+	var data := PackedByteArray()
+	data.resize(count * 2)
+	var phase_a := 0.0
+	var phase_b := 0.0
+	var second_ping_t := 0.34
+	for i in range(count):
+		var t := float(i) / float(count)
+		# 第一声清脆声呐 1244.5Hz (Eb6)
+		phase_a += TAU * 1244.51 / float(MIX_RATE)
+		var env_a := minf(1.0, t * 55.0) * exp(-t * 8.5)
+		var ping_a := (sin(phase_a) * 0.78 + sin(phase_a * 2.0) * 0.16 + sin(phase_a * 3.0) * 0.06) * env_a
+
+		# 第二声高八度回应声呐 1661.2Hz (Ab6)
+		var ping_b := 0.0
+		if t >= second_ping_t:
+			var tb := (t - second_ping_t) / (1.0 - second_ping_t)
+			phase_b += TAU * 1661.22 / float(MIX_RATE)
+			var env_b := minf(1.0, tb * 48.0) * exp(-tb * 6.5)
+			ping_b = (sin(phase_b) * 0.76 + sin(phase_b * 2.0) * 0.18 + sin(phase_b * 3.0) * 0.06) * env_b
+
+		var sample := (ping_a * 0.56 + ping_b * 0.52) * 0.58
+		data.encode_s16(i * 2, int(round(clampf(sample, -1.0, 1.0) * 32767.0)))
+	return _make_wav(data)
+
+
+## 涡流推进水流喷射呼啸音（低通水流噪声 + 流体压强滑音）
+func _synth_hydro_dash(duration: float) -> AudioStreamWAV:
+	var count := maxi(1, int(duration * float(MIX_RATE)))
+	var data := PackedByteArray()
+	data.resize(count * 2)
+	var phase_jet := 0.0
+	var phase_bub := 0.0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 91337
+	var lp := 0.0
+	for i in range(count):
+		var t := float(i) / float(count)
+		var attack := minf(1.0, t * 24.0)
+		var decay := pow(1.0 - t, 1.35)
+		var env := attack * decay
+		var jet_f := lerpf(160.0, 520.0, sin(PI * t * 0.75))
+		var bub_f := lerpf(420.0, 180.0, t)
+		phase_jet += TAU * jet_f / float(MIX_RATE)
+		phase_bub += TAU * bub_f / float(MIX_RATE)
+		var white := rng.randf_range(-1.0, 1.0)
+		lp = lerpf(lp, white, 0.18 + 0.30 * env)
+		var sample := (lp * 0.52 + sin(phase_jet) * 0.32 + sin(phase_bub) * 0.16) * env * 0.60
+		data.encode_s16(i * 2, int(round(clampf(sample, -1.0, 1.0) * 32767.0)))
+	return _make_wav(data)
+
+
+## 基因突变科幻生物闪耀上升和弦（多层微失谐和弦 + 高频光晕扫频）
+func _synth_mutate_chord(duration: float) -> AudioStreamWAV:
+	var count := maxi(1, int(duration * float(MIX_RATE)))
+	var data := PackedByteArray()
+	data.resize(count * 2)
+	var p1 := 0.0
+	var p2 := 0.0
+	var p3 := 0.0
+	var p_shim := 0.0
+	var p_lfo := 0.0
+	for i in range(count):
+		var t := float(i) / float(count)
+		var rise := pow(t, 0.85)
+		p_lfo += TAU * 14.0 / float(MIX_RATE)
+		var vib := 1.0 + sin(p_lfo) * 0.015
+		var f1 := lerpf(329.63, 523.25, rise) * vib
+		var f2 := lerpf(415.30, 659.25, rise) * vib
+		var f3 := lerpf(493.88, 783.99, rise) * vib
+		var f_shim := lerpf(659.25, 1567.98, t * t)
+		p1 += TAU * f1 / float(MIX_RATE)
+		p2 += TAU * f2 / float(MIX_RATE)
+		p3 += TAU * f3 / float(MIX_RATE)
+		p_shim += TAU * f_shim / float(MIX_RATE)
+		var env := minf(1.0, t * 18.0) * pow(1.0 - t, 0.85)
+		var chord := (_osc(p1, "triangle") * 0.34 + sin(p2) * 0.30 + sin(p3) * 0.24 + sin(p_shim) * 0.22)
+		var sample := chord * env * 0.52
 		data.encode_s16(i * 2, int(round(clampf(sample, -1.0, 1.0) * 32767.0)))
 	return _make_wav(data)

@@ -11,9 +11,11 @@ const DEFAULT_SAVE_PATH := "user://spore_to_stars_save.json"
 static func get_default_data() -> Dictionary:
 	var forms: Array[String] = []
 	var traits: Array[String] = []
+	var subspecies: Array[String] = []
 	return {
 		"unlocked_forms": forms,
 		"unlocked_traits": traits,
+		"unlocked_subspecies": subspecies,
 		"best_stars": 0,
 		"high_score": 0,
 		"runs_completed": 0,
@@ -59,7 +61,7 @@ static func write_save(data: Dictionary, path: String = DEFAULT_SAVE_PATH) -> bo
 	return true
 
 
-## 合并单局结算结果（不修改入参原字典，返回规范化的新字典）
+## 合并单局结算结果（不修改入参原字典，返回规范化的新字典；兼容旧 7 参调用）
 static func record_run_result(
 	data: Dictionary,
 	victory: bool,
@@ -67,11 +69,13 @@ static func record_run_result(
 	stars: int,
 	score: int,
 	form_id: String,
-	picked_traits: Array
+	picked_traits: Array,
+	discovered_subspecies: Array = []
 ) -> Dictionary:
 	var updated := _sanitize_data(data)
 	var unlocked_forms: Array[String] = updated["unlocked_forms"]
 	var unlocked_traits: Array[String] = updated["unlocked_traits"]
+	var unlocked_subspecies: Array[String] = updated["unlocked_subspecies"]
 
 	updated["highest_stage"] = clampi(
 		maxi(int(updated["highest_stage"]), stage_reached),
@@ -86,6 +90,12 @@ static func record_run_result(
 			if not tid.is_empty() and GameConfig.ALL_TRAIT_IDS.has(tid) and not unlocked_traits.has(tid):
 				unlocked_traits.append(tid)
 
+	for raw_sub in discovered_subspecies:
+		if raw_sub is String:
+			var sid := (raw_sub as String).strip_edges()
+			if not sid.is_empty() and GameConfig.ALL_SUBSPECIES_IDS.has(sid) and not unlocked_subspecies.has(sid):
+				unlocked_subspecies.append(sid)
+
 	if victory:
 		updated["runs_completed"] = int(updated["runs_completed"]) + 1
 		updated["best_stars"] = clampi(maxi(int(updated["best_stars"]), stars), 0, 3)
@@ -95,6 +105,7 @@ static func record_run_result(
 
 	updated["unlocked_forms"] = unlocked_forms
 	updated["unlocked_traits"] = unlocked_traits
+	updated["unlocked_subspecies"] = unlocked_subspecies
 	return updated
 
 
@@ -123,8 +134,18 @@ static func _sanitize_data(raw: Variant) -> Dictionary:
 				if not tid.is_empty() and not traits.has(tid):
 					traits.append(tid)
 
+	var subspecies: Array[String] = []
+	var raw_subspecies: Variant = src.get("unlocked_subspecies", [])
+	if raw_subspecies is Array:
+		for item in (raw_subspecies as Array):
+			if item is String:
+				var sid := (item as String).strip_edges()
+				if not sid.is_empty() and not subspecies.has(sid):
+					subspecies.append(sid)
+
 	clean["unlocked_forms"] = forms
 	clean["unlocked_traits"] = traits
+	clean["unlocked_subspecies"] = subspecies
 	clean["best_stars"] = clampi(int(src.get("best_stars", 0)), 0, 3)
 	clean["high_score"] = maxi(0, int(src.get("high_score", 0)))
 	clean["runs_completed"] = maxi(0, int(src.get("runs_completed", 0)))

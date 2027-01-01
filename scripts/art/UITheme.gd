@@ -1,13 +1,13 @@
 class_name UITheme
 extends RefCounted
 
-## Glossy Supercell UI theming with bundled DejaVuSans-Bold.ttf only
+## Glossy Supercell UI theming with bundled NotoSansSC-Bold.otf only
 ## and GL Compatibility gloss sweep shader materials.
 
-const FONT_PATH := "res://assets/fonts/DejaVuSans-Bold.ttf"
+const FONT_PATH := "res://assets/fonts/NotoSansSC-Bold.otf"
 const GLOSS_SHADER_PATH := "res://assets/shaders/gloss_sweep.gdshader"
 
-const _BOLD_FONT: Font = preload("res://assets/fonts/DejaVuSans-Bold.ttf")
+const _BOLD_FONT: Font = preload("res://assets/fonts/NotoSansSC-Bold.otf")
 const _GLOSS_SHADER: Shader = preload("res://assets/shaders/gloss_sweep.gdshader")
 
 

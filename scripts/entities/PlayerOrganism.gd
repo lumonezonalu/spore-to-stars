@@ -24,6 +24,7 @@ var anim_t: float = 0.0
 var current_stage: int = GameConfig.STAGE_TIDEPOOL
 
 var traits: Dictionary = {
+	"metabolism": "",
 	"locomotion": "",
 	"body": "",
 	"offense": "",
@@ -46,6 +47,20 @@ var core_buffs: Dictionary = {
 }
 var signature_bonus: bool = false
 
+# Stage 1 Ocean V2.0 状态
+var ocean_tier: int = 0
+var metabolism: String = ""
+var organs: Array[String] = []
+var subspecies: String = ""
+var discovered_subspecies: Array[String] = []
+var bio_energy: float = 0.0
+var repro_energy: float = 0.0
+var in_sunbeam: bool = false
+var in_kelp_stealth: bool = false
+var stealth_exit_boost_timer: float = 0.0
+var nerve_dodge_cd: float = 0.0
+var jet_dash_timer: float = 0.0
+
 
 func _init() -> void:
 	reset_for_new_run()
@@ -63,6 +78,7 @@ func reset_for_new_run() -> void:
 	rot = -PI * 0.5
 	current_stage = GameConfig.STAGE_TIDEPOOL
 	traits = {
+		"metabolism": "",
 		"locomotion": "",
 		"body": "",
 		"offense": "",
@@ -84,6 +100,18 @@ func reset_for_new_run() -> void:
 		"max_hp_bonus": 0.0,
 	}
 	signature_bonus = false
+	ocean_tier = 0
+	metabolism = ""
+	organs.clear()
+	subspecies = ""
+	discovered_subspecies.clear()
+	bio_energy = 0.0
+	repro_energy = 0.0
+	in_sunbeam = false
+	in_kelp_stealth = false
+	stealth_exit_boost_timer = 0.0
+	nerve_dodge_cd = 0.0
+	jet_dash_timer = 0.0
 	shield = 0.0
 	max_shield = 40.0
 	shield_timer = 0.0
@@ -114,6 +142,11 @@ func configure_for_stage(stage: int) -> void:
 	pulse_flash = 0.0
 	hit_flash = 0.0
 	attack_cd = 0.0
+	in_sunbeam = false
+	in_kelp_stealth = false
+	stealth_exit_boost_timer = 0.0
+	nerve_dodge_cd = 0.0
+	jet_dash_timer = 0.0
 
 	match current_stage:
 		GameConfig.STAGE_TIDEPOOL:
@@ -138,6 +171,44 @@ func configure_for_stage(stage: int) -> void:
 	pulse_max_cd = get_pulse_max_cd(current_stage)
 
 
+## 查询是否已进化指定海洋器官
+func has_organ(organ_id: String) -> bool:
+	return organs.has(organ_id)
+
+
+## 添加海洋器官（同步更新 organs、picked_trait_ids、affinity、max_hp、pulse_max_cd）
+func add_organ(organ_id: String) -> void:
+	if organ_id.is_empty():
+		return
+	var odef := GameConfig.get_organ_def(organ_id)
+	var newly_added := false
+	if not organs.has(organ_id):
+		organs.append(organ_id)
+		newly_added = true
+
+	if GameConfig.ALL_TRAIT_IDS.has(organ_id) and not picked_trait_ids.has(organ_id):
+		picked_trait_ids.append(organ_id)
+
+	if not odef.is_empty():
+		var aff := String(odef.get("affinity", ""))
+		var pts := int(odef.get("affinity_pts", 0))
+		if pts > 0 and affinity.has(aff):
+			affinity[aff] = int(affinity[aff]) + pts
+
+	_refresh_derived_stats(newly_added)
+
+
+## 应用繁衍突变亚种（始终记入图鉴；inherit_body=true 时主体继承该亚种形态与词条）
+func apply_subspecies(sub_id: String, inherit_body: bool) -> void:
+	if sub_id.is_empty():
+		return
+	if not discovered_subspecies.has(sub_id):
+		discovered_subspecies.append(sub_id)
+	if inherit_body:
+		subspecies = sub_id
+		_refresh_derived_stats(true)
+
+
 ## 应用进化节点（支持直接传 Dictionary 或 choice_id 字符串）
 func apply_evolution_choice(choice: Variant) -> void:
 	var data: Dictionary = {}
@@ -153,7 +224,14 @@ func apply_evolution_choice(choice: Variant) -> void:
 	var aff: String = String(data.get("affinity", ""))
 	var pts: int = int(data.get("affinity_pts", 0))
 
-	if not slot.is_empty() and traits.has(slot):
+	if slot == "organ":
+		add_organ(choice_id)
+		return
+
+	if slot == "metabolism":
+		metabolism = choice_id
+		traits["metabolism"] = choice_id
+	elif not slot.is_empty() and traits.has(slot):
 		traits[slot] = choice_id
 
 	if pts > 0 and affinity.has(aff):
@@ -166,11 +244,17 @@ func apply_evolution_choice(choice: Variant) -> void:
 	if slot == "ascension":
 		signature_bonus = (choice_id == get_signature_form())
 
+	_refresh_derived_stats(true)
+
+
+func _refresh_derived_stats(heal_hp_gain: bool = true) -> void:
 	var prev_max := max_hp
 	max_hp = _compute_max_hp(current_stage)
 	var hp_gain := maxf(0.0, max_hp - prev_max)
-	if hp_gain > 0.0:
+	if heal_hp_gain and hp_gain > 0.0:
 		hp = minf(max_hp, hp + hp_gain)
+	else:
+		hp = minf(hp, max_hp)
 	pulse_max_cd = get_pulse_max_cd(current_stage)
 	pulse_cd = minf(pulse_cd, pulse_max_cd)
 
@@ -193,9 +277,7 @@ func apply_core_buff(world_cfg: Dictionary) -> void:
 	var hp_add := float(world_cfg.get("max_hp_bonus", 0.0))
 	if hp_add > 0.0:
 		core_buffs["max_hp_bonus"] = float(core_buffs["max_hp_bonus"]) + hp_add
-		var prev_max := max_hp
-		max_hp = _compute_max_hp(current_stage)
-		hp = minf(max_hp, hp + maxf(0.0, max_hp - prev_max))
+		_refresh_derived_stats(true)
 
 	var heal_amt := float(world_cfg.get("heal", 0.0))
 	if heal_amt > 0.0:
@@ -241,6 +323,23 @@ func get_move_speed(stage: int) -> float:
 		mult += 0.22
 	if String(traits.get("body", "")) == "spike_fangs":
 		mult += 0.08
+	if has_organ("organ_jets"):
+		mult += 0.14
+	if has_organ("organ_streamline"):
+		mult += 0.24
+	if metabolism == "mixotroph" and bio_energy > 0.0 and not in_sunbeam:
+		mult += 0.18
+	match subspecies:
+		"luminous_eel":
+			mult += 0.12
+		"phantom_ray":
+			mult += 0.18
+		"sonic_dolphin":
+			mult += 0.08
+		"crimson_shark":
+			mult += 0.10
+	if stealth_exit_boost_timer > 0.0:
+		mult += 0.28
 	if stage == GameConfig.STAGE_COSMOS:
 		mult *= float(core_buffs.get("speed_mult", 1.0))
 	return base * mult
@@ -248,7 +347,9 @@ func get_move_speed(stage: int) -> float:
 
 func get_pickup_radius(stage: int) -> float:
 	var base := GameConfig.STAGE1_BASE_PICKUP_RADIUS
-	if stage == GameConfig.STAGE_TRIBE:
+	if stage == GameConfig.STAGE_TIDEPOOL:
+		base += maxf(0.0, radius - GameConfig.STAGE1_BASE_RADIUS) * 0.65
+	elif stage == GameConfig.STAGE_TRIBE:
 		base = 52.0
 	elif stage == GameConfig.STAGE_PLANET:
 		base = 48.0
@@ -257,11 +358,28 @@ func get_pickup_radius(stage: int) -> float:
 
 	if String(traits.get("locomotion", "")) == "ion_cilia":
 		base *= 1.35
+	if metabolism == "mixotroph" and bio_energy > 0.0:
+		base *= 1.30
+	if subspecies == "sonic_dolphin":
+		base *= 1.25
 	return base
 
 
 func get_damage_multiplier() -> float:
 	var mult := 1.0
+	if metabolism == "heterotroph":
+		mult *= 1.25
+	elif metabolism == "mixotroph" and bio_energy > 0.0 and not in_sunbeam:
+		mult *= 1.22
+	if has_organ("organ_jaws"):
+		mult *= 1.20
+	if has_organ("organ_vision"):
+		mult *= 1.25
+	match subspecies:
+		"abyss_maw":
+			mult *= 1.22
+		"crimson_shark":
+			mult *= 1.18
 	if current_stage == GameConfig.STAGE_COSMOS:
 		mult *= float(core_buffs.get("dmg_mult", 1.0))
 		if signature_bonus:
@@ -269,10 +387,20 @@ func get_damage_multiplier() -> float:
 	return mult
 
 
+func get_bite_damage_multiplier() -> float:
+	var mult := get_damage_multiplier()
+	if has_organ("organ_jaws"):
+		# 补足至完整 +40% 撕咬增伤
+		mult *= (1.40 / 1.20)
+	return mult
+
+
 func get_pulse_damage_multiplier() -> float:
 	var mult := get_damage_multiplier()
 	if String(traits.get("locomotion", "")) == "whip_tail":
 		mult *= 1.25
+	if subspecies == "luminous_eel":
+		mult *= 1.18
 	if current_stage == GameConfig.STAGE_PLANET and String(traits.get("civ", "")) == "war_forge":
 		mult *= 1.25
 	return mult
@@ -289,6 +417,12 @@ func get_pulse_max_cd(stage: int) -> float:
 			base = GameConfig.STAGE4_NOVA_CD
 
 	var mult := 1.0
+	if metabolism == "mixotroph":
+		mult *= 0.85
+	if has_organ("organ_nerves"):
+		mult *= 0.80
+	if subspecies == "phantom_ray":
+		mult *= 0.88
 	if String(traits.get("locomotion", "")) == "ion_cilia":
 		mult *= 0.85
 	if String(traits.get("body", "")) == "ion_flagella":
@@ -299,11 +433,19 @@ func get_pulse_max_cd(stage: int) -> float:
 
 
 func get_knockback_resist() -> float:
-	return 0.50 if String(traits.get("locomotion", "")) == "gel_fin" else 0.0
+	var resist := 0.50 if String(traits.get("locomotion", "")) == "gel_fin" else 0.0
+	if has_organ("organ_scales"):
+		resist = maxf(resist, 0.70)
+	return clampf(resist, 0.0, 0.90)
 
 
 func get_damage_reduction() -> float:
-	return 0.15 if String(traits.get("offense", "")) == "thorn_aura" else 0.0
+	var red := 0.15 if String(traits.get("offense", "")) == "thorn_aura" else 0.0
+	if has_organ("organ_scales"):
+		red += 0.25
+	if subspecies == "iron_nautilus":
+		red += 0.12
+	return clampf(red, 0.0, 0.75)
 
 
 func get_hp_ratio() -> float:
@@ -370,6 +512,12 @@ func tick_timers(dt: float, stage: int) -> void:
 		hit_flash = maxf(0.0, hit_flash - dt * 4.5)
 	if attack_cd > 0.0:
 		attack_cd = maxf(0.0, attack_cd - dt)
+	if stealth_exit_boost_timer > 0.0:
+		stealth_exit_boost_timer = maxf(0.0, stealth_exit_boost_timer - dt)
+	if nerve_dodge_cd > 0.0:
+		nerve_dodge_cd = maxf(0.0, nerve_dodge_cd - dt)
+	if jet_dash_timer > 0.0:
+		jet_dash_timer = maxf(0.0, jet_dash_timer - dt)
 	if shield_timer > 0.0:
 		shield_timer = maxf(0.0, shield_timer - dt)
 		if shield_timer <= 0.0:
@@ -377,10 +525,14 @@ func tick_timers(dt: float, stage: int) -> void:
 
 	out_of_combat_timer += dt
 	if stage == GameConfig.STAGE_TIDEPOOL and out_of_combat_timer >= GameConfig.STAGE1_OOC_DELAY and hp > 0.0 and hp < max_hp:
-		heal(GameConfig.STAGE1_OOC_REGEN * dt)
+		var regen_mult := 2.0 if has_organ("organ_streamline") else 1.0
+		heal(GameConfig.STAGE1_OOC_REGEN * regen_mult * dt)
+
+	if subspecies == "solar_crystal" and hp > 0.0 and hp < max_hp:
+		heal(2.0 * dt)
 
 
-## 移动步进与边界约束（含 Stage 3 轨道巡航环带约束）
+## 移动步进与边界约束（含 Stage 3 轨道巡航环带约束与涡流冲刺惯性）
 func step_movement(dt: float, move_input: Vector2, arena_radius: float, stage_id: int) -> void:
 	var spd := get_move_speed(stage_id)
 	var desired_vel := Vector2.ZERO
@@ -390,7 +542,11 @@ func step_movement(dt: float, move_input: Vector2, arena_radius: float, stage_id
 		var target_rot := dir.angle()
 		rot = lerp_angle(rot, target_rot, clampf(dt * 12.0, 0.0, 1.0))
 
-	vel = vel.lerp(desired_vel, clampf(dt * 11.0, 0.0, 1.0))
+	if jet_dash_timer > 0.0 and stage_id == GameConfig.STAGE_TIDEPOOL:
+		var dash_dir := move_input.normalized() if move_input.length_squared() > 0.04 else Vector2(cos(rot), sin(rot))
+		vel = vel.lerp(dash_dir * 380.0, clampf(dt * 14.0, 0.0, 1.0))
+	else:
+		vel = vel.lerp(desired_vel, clampf(dt * 11.0, 0.0, 1.0))
 	pos += vel * dt
 
 	if stage_id == GameConfig.STAGE_PLANET:
@@ -410,26 +566,58 @@ func step_movement(dt: float, move_input: Vector2, arena_radius: float, stage_id
 			pos = pos / dist * limit
 
 
-## 创建进入本阶段前的安全快照（供 RETRY STAGE 完整保留先前特质与亲和）
-func create_stage_snapshot() -> Dictionary:
+## 创建进入本阶段前的安全快照（供 RETRY STAGE 完整保留先前特质、器官、亚种与亲和）
+func capture_stage_snapshot() -> Dictionary:
 	return {
 		"traits": traits.duplicate(true),
 		"affinity": affinity.duplicate(true),
 		"picked_trait_ids": picked_trait_ids.duplicate(),
 		"signature_bonus": signature_bonus,
+		"ocean_tier": ocean_tier,
+		"metabolism": metabolism,
+		"organs": organs.duplicate(),
+		"subspecies": subspecies,
+		"discovered_subspecies": discovered_subspecies.duplicate(),
+		"bio_energy": bio_energy,
+		"repro_energy": repro_energy,
 	}
+
+
+## 兼容旧方法名
+func create_stage_snapshot() -> Dictionary:
+	return capture_stage_snapshot()
 
 
 func restore_stage_snapshot(snap: Dictionary) -> void:
 	if snap.is_empty():
 		return
 	traits = (snap.get("traits", traits) as Dictionary).duplicate(true)
+	if not traits.has("metabolism"):
+		traits["metabolism"] = ""
 	affinity = (snap.get("affinity", affinity) as Dictionary).duplicate(true)
 	picked_trait_ids.clear()
 	for tid in snap.get("picked_trait_ids", []):
 		if tid is String:
 			picked_trait_ids.append(tid as String)
 	signature_bonus = bool(snap.get("signature_bonus", false))
+	ocean_tier = int(snap.get("ocean_tier", 0))
+	metabolism = String(snap.get("metabolism", String(traits.get("metabolism", ""))))
+	organs.clear()
+	for oid in snap.get("organs", []):
+		if oid is String:
+			organs.append(oid as String)
+	subspecies = String(snap.get("subspecies", ""))
+	discovered_subspecies.clear()
+	for sid in snap.get("discovered_subspecies", []):
+		if sid is String:
+			discovered_subspecies.append(sid as String)
+	bio_energy = float(snap.get("bio_energy", 0.0))
+	repro_energy = float(snap.get("repro_energy", 0.0))
+	in_sunbeam = false
+	in_kelp_stealth = false
+	stealth_exit_boost_timer = 0.0
+	nerve_dodge_cd = 0.0
+	jet_dash_timer = 0.0
 	collected_cores.clear()
 	core_buffs = {
 		"dmg_mult": 1.0,
@@ -456,6 +644,13 @@ func get_render_state(
 		"player_shield_ratio": get_shield_ratio(),
 		"traits": traits.duplicate(true),
 		"affinity": affinity.duplicate(true),
+		"ocean_tier": ocean_tier,
+		"metabolism": metabolism,
+		"organs": organs.duplicate(),
+		"subspecies": subspecies,
+		"in_kelp_stealth": in_kelp_stealth,
+		"in_sunbeam": in_sunbeam,
+		"bio_energy": bio_energy,
 		"followers": followers,
 		"drones": drones,
 		"planet_state": planet_state,
@@ -476,6 +671,17 @@ func _compute_max_hp(stage: int) -> float:
 		GameConfig.STAGE_COSMOS:
 			base = GameConfig.STAGE4_BASE_HP
 
+	if metabolism == "autotroph":
+		base += 35.0
+	if has_organ("organ_scales"):
+		base += 45.0
+	match subspecies:
+		"venom_coral":
+			base += 20.0
+		"solar_crystal":
+			base += 15.0
+		"iron_nautilus":
+			base += 35.0
 	if String(traits.get("locomotion", "")) == "gel_fin":
 		base += 30.0
 	if String(traits.get("body", "")) == "shell_carapace":
