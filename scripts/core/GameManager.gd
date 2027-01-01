@@ -27,12 +27,64 @@ var _pause_prev_phase: String = "playing"
 
 
 func _ready() -> void:
+	if is_inside_tree():
+		get_tree().quit_on_go_back = false
+
 	save_data = SaveManager.load_save(save_path)
 	if sound_synth != null:
 		sound_synth.set_muted(bool(save_data.get("muted", false)))
 
 	_connect_signals()
 	return_to_title()
+
+
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_WM_GO_BACK_REQUEST:
+			handle_android_back()
+		NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT:
+			if controller.phase == "playing" or game_state == GameConfig.GameState.PLAYING:
+				set_paused(true)
+
+
+func handle_android_back() -> String:
+	if hud != null and hud.is_codex_open():
+		hud.hide_codex()
+		if sound_synth != null:
+			sound_synth.play_button()
+		return "closed_codex"
+
+	if game_state == GameConfig.GameState.PLAYING or controller.phase == "playing":
+		set_paused(true)
+		return "paused"
+
+	if game_state == GameConfig.GameState.PAUSED or controller.phase == "paused":
+		set_paused(false)
+		return "resumed"
+
+	if (
+		game_state == GameConfig.GameState.EVOLUTION_PICK
+		or game_state == GameConfig.GameState.TRANSITIONING
+		or controller.phase == "evolution_pick"
+		or controller.phase == "transitioning"
+	):
+		return "ignored_evolution"
+
+	if (
+		game_state == GameConfig.GameState.VICTORY
+		or game_state == GameConfig.GameState.DEFEAT
+		or controller.phase == "victory"
+		or controller.phase == "defeat"
+	):
+		return_to_title()
+		return "returned_title"
+
+	if game_state == GameConfig.GameState.TITLE or controller.phase == "title":
+		if DisplayServer.get_name() != "headless" and is_inside_tree():
+			get_tree().quit()
+		return "quit_requested"
+
+	return "ignored"
 
 
 func _exit_tree() -> void:

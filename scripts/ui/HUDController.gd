@@ -550,6 +550,15 @@ func show_codex(save_data: Dictionary) -> void:
 	_codex_modal.visible = true
 
 
+func is_codex_open() -> bool:
+	return _codex_modal != null and _codex_modal.visible
+
+
+func hide_codex() -> void:
+	if _codex_modal != null:
+		_codex_modal.visible = false
+
+
 func show_pause(muted: bool) -> void:
 	update_mute_state(muted)
 	if _thumb_ctrl != null:

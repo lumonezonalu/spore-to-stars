@@ -19,13 +19,14 @@ func _init() -> void:
 
 func _run_all_suites() -> void:
 	print("==================================================================")
-	print("  SPORE TO STARS — HEADLESS QA TEST SUITE (GODOT 4.8 iOS)")
+	print("  SPORE TO STARS — HEADLESS QA TEST SUITE (GODOT 4.8 ANDROID)")
 	print("==================================================================")
 
-	_suite0_static_ios_compliance()
+	_suite0_static_android_compliance()
 	_suite1_config_evolution_planet_boss()
 	await _suite2_save_manager_and_sound_synth()
 	await _suite3_full_4stage_playthrough_and_smoke()
+	await _suite4_android_back_and_lifecycle()
 
 	_cleanup_temp_save(QA_SAVE_PATH)
 	_cleanup_temp_save(QA_MAIN_SAVE_PATH)
@@ -99,11 +100,11 @@ func _collect_files_recursive(dir_path: String, exts: Array[String], out: Array[
 
 
 # ==============================================================================
-# SUITE 0: Portrait iOS 4.8 & Static Compliance Audit
+# SUITE 0: Portrait Android 4.8 & Static Compliance Audit
 # ==============================================================================
 
-func _suite0_static_ios_compliance() -> void:
-	print("\n[SUITE 0] Portrait iOS 4.8 & Static Compliance Audit")
+func _suite0_static_android_compliance() -> void:
+	print("\n[SUITE 0] Portrait Android 4.8 & Static Compliance Audit")
 
 	# 1. project.godot checks
 	var proj := _read_text("res://project.godot")
@@ -153,16 +154,28 @@ func _suite0_static_ios_compliance() -> void:
 	_check(gi.contains("!export/.gdignore"), "S0.gitignore_preserves_gdignore")
 	_check(gi.contains("*.import"), "S0.gitignore_dot_import")
 
-	# 6. export_presets.cfg compliance
+	# 6. export_presets.cfg Android compliance
 	var ep := _read_text("res://export_presets.cfg")
 	_check(not ep.is_empty(), "S0.export_presets_exists")
-	_check(ep.contains('export_path="export/ios/SporeToStars.ipa"'), "S0.export_path_ipa")
-	_check(ep.contains('application/app_store_team_id="YOUR_TEAM_ID"'), "S0.team_id_placeholder")
-	_check(ep.contains('application/bundle_identifier="com.lumonezonalu.sporetostars"'), "S0.bundle_id_correct")
-	_check(ep.contains("orientation/portrait=true"), "S0.export_portrait_true")
-	_check(ep.contains("orientation/landscape_left=false"), "S0.export_landscape_left_false")
-	_check(ep.contains("orientation/landscape_right=false"), "S0.export_landscape_right_false")
-	_check(ep.contains("orientation/portrait_upside_down=false"), "S0.export_upside_down_false")
+	_check(ep.contains('name="Android"'), "S0.export_preset_name_android")
+	_check(ep.contains('platform="Android"'), "S0.export_platform_android")
+	_check(ep.contains('export_path="export/android/SporeToStars.apk"'), "S0.export_path_apk")
+	_check(ep.contains('package/unique_name="com.lumonezonalu.sporetostars"'), "S0.package_unique_name_correct")
+	_check(ep.contains('package/name="Spore to Stars"'), "S0.package_name_correct")
+	_check(ep.contains("architectures/arm64-v8a=true"), "S0.arch_arm64_v8a_true")
+	_check(ep.contains("architectures/armeabi-v7a=true"), "S0.arch_armeabi_v7a_true")
+	_check(ep.contains("screen/immersive_mode=true"), "S0.screen_immersive_mode_true")
+	_check(ep.contains("screen/edge_to_edge=true"), "S0.screen_edge_to_edge_true")
+	_check(ep.contains("permissions/vibrate=true"), "S0.permissions_vibrate_true")
+	_check(ep.contains("gradle_build/use_gradle_build=false"), "S0.use_gradle_build_false")
+	_check(ep.contains('launcher_icons/main_192x192="res://assets/icons/app_icon.png"'), "S0.launcher_icon_main")
+
+	# Android Back & lifecycle hooks present in GameManager.gd
+	var gm_src := _read_text("res://scripts/core/GameManager.gd")
+	_check(gm_src.contains("quit_on_go_back = false"), "S0.gm_disables_quit_on_go_back")
+	_check(gm_src.contains("NOTIFICATION_WM_GO_BACK_REQUEST"), "S0.gm_handles_go_back_request")
+	_check(gm_src.contains("NOTIFICATION_APPLICATION_PAUSED"), "S0.gm_handles_app_paused")
+	_check(gm_src.contains("NOTIFICATION_APPLICATION_FOCUS_OUT"), "S0.gm_handles_focus_out")
 
 	# 7. assets/icons/app_icon.png is valid 1024x1024 PNG
 	_check(FileAccess.file_exists("res://assets/icons/app_icon.png"), "S0.app_icon_exists")
@@ -778,6 +791,101 @@ func _suite3_full_4stage_playthrough_and_smoke() -> void:
 	await process_frame
 
 	print("  Suite 3 complete.")
+
+
+# ==============================================================================
+# SUITE 4: Android Back Button & Lifecycle Pause Verification
+# ==============================================================================
+
+func _suite4_android_back_and_lifecycle() -> void:
+	print("\n[SUITE 4] Android Back Button & Lifecycle Pause Verification")
+
+	var packed: PackedScene = load("res://scenes/Main.tscn")
+	_check(packed != null, "S4.load_main_tscn")
+	if packed == null:
+		return
+
+	var gm := packed.instantiate() as GameManager
+	_check(gm != null, "S4.instantiate_game_manager")
+	if gm == null:
+		return
+	gm.save_path = QA_MAIN_SAVE_PATH
+	root.add_child(gm)
+	await process_frame
+
+	# 1. quit_on_go_back disabled on SceneTree
+	_check(not quit_on_go_back, "S4.quit_on_go_back_is_false")
+
+	# 2. Codex modal open -> Back closes Codex modal cleanly without quitting
+	gm.hud.show_codex(gm.save_data)
+	await process_frame
+	_check(gm.hud.is_codex_open(), "S4.codex_opened_on_title")
+	_check(gm.handle_android_back() == "closed_codex", "S4.back_closes_codex")
+	_check(not gm.hud.is_codex_open(), "S4.codex_closed_after_back")
+	_check(gm.game_state == GameConfig.GameState.TITLE, "S4.stays_on_title_after_closing_codex")
+
+	# 3. TITLE (Codex closed) -> Back returns quit_requested (headless-safe)
+	_check(gm.handle_android_back() == "quit_requested", "S4.back_on_title_quit_requested")
+
+	# 4. PLAYING -> Back pauses; PAUSED -> Back resumes
+	gm.start_new_run()
+	_check(gm.game_state == GameConfig.GameState.PLAYING, "S4.started_playing")
+	_check(gm.handle_android_back() == "paused", "S4.back_pauses_playing")
+	_check(gm.game_state == GameConfig.GameState.PAUSED and gm.controller.phase == "paused", "S4.state_is_paused")
+	_check(gm.hud._pause_modal.visible, "S4.pause_modal_visible")
+	_check(gm.handle_android_back() == "resumed", "S4.back_resumes_paused")
+	_check(gm.game_state == GameConfig.GameState.PLAYING and gm.controller.phase == "playing", "S4.state_resumed_playing")
+	_check(not gm.hud._pause_modal.visible, "S4.pause_modal_hidden")
+
+	# 5. NOTIFICATION_APPLICATION_PAUSED auto-pauses PLAYING
+	gm._notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	_check(gm.game_state == GameConfig.GameState.PAUSED and gm.controller.phase == "paused", "S4.app_paused_auto_pauses")
+	gm.set_paused(false)
+	_check(gm.game_state == GameConfig.GameState.PLAYING, "S4.resumed_after_app_paused")
+
+	# 6. NOTIFICATION_APPLICATION_FOCUS_OUT auto-pauses PLAYING
+	gm._notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	_check(gm.game_state == GameConfig.GameState.PAUSED and gm.controller.phase == "paused", "S4.focus_out_auto_pauses")
+	gm.set_paused(false)
+
+	# 7. NOTIFICATION_WM_GO_BACK_REQUEST routes through handle_android_back()
+	gm._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	_check(gm.game_state == GameConfig.GameState.PAUSED, "S4.go_back_notification_pauses")
+	gm._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	_check(gm.game_state == GameConfig.GameState.PLAYING, "S4.go_back_notification_resumes")
+
+	# 8. EVOLUTION_PICK & TRANSITIONING ignore Back safely
+	gm.controller.phase = "evolution_pick"
+	gm._sync_game_state_enum()
+	_check(gm.handle_android_back() == "ignored_evolution", "S4.back_ignored_in_evolution_pick")
+	_check(gm.game_state == GameConfig.GameState.EVOLUTION_PICK, "S4.evolution_pick_preserved")
+
+	gm.controller.phase = "transitioning"
+	gm._sync_game_state_enum()
+	_check(gm.handle_android_back() == "ignored_evolution", "S4.back_ignored_in_stage_transition")
+	_check(gm.game_state == GameConfig.GameState.TRANSITIONING, "S4.stage_transition_preserved")
+
+	# 9. VICTORY -> Back returns to TITLE
+	gm.controller.phase = "victory"
+	gm._sync_game_state_enum()
+	_check(gm.handle_android_back() == "returned_title", "S4.back_victory_returns_title")
+	_check(gm.game_state == GameConfig.GameState.TITLE and gm.controller.phase == "title", "S4.victory_back_at_title")
+	_check(gm.hud._title_panel.visible, "S4.title_panel_visible_after_victory_back")
+
+	# 10. DEFEAT -> Back returns to TITLE
+	gm.start_new_run()
+	gm.controller.phase = "defeat"
+	gm._sync_game_state_enum()
+	_check(gm.handle_android_back() == "returned_title", "S4.back_defeat_returns_title")
+	_check(gm.game_state == GameConfig.GameState.TITLE and gm.controller.phase == "title", "S4.defeat_back_at_title")
+	_check(gm.hud._title_panel.visible, "S4.title_panel_visible_after_defeat_back")
+
+	# Clean teardown (verify 0 ObjectDB leaks upon quit)
+	gm.queue_free()
+	await process_frame
+	await process_frame
+
+	print("  Suite 4 complete.")
 
 
 # ==============================================================================
