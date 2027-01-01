@@ -1479,13 +1479,29 @@ func _ai_stage3_move(ctrl: StageController) -> Vector2:
 
 
 func _ai_stage4_move(ctrl: StageController) -> Vector2:
+	var best_wpos := Vector2.ZERO
+	var best_wd := 99999.0
+	var has_world := false
 	for w in ctrl.alien_worlds:
 		if not bool(w["harvested"]):
 			var wpos: Vector2 = w["pos"]
-			var diff := wpos - ctrl.player.pos
-			if diff.length() > 24.0:
-				return diff.normalized()
+			var wd := ctrl.player.pos.distance_to(wpos)
+			if wd < best_wd:
+				best_wd = wd
+				best_wpos = wpos
+				has_world = true
+	if has_world:
+		if best_wd <= 24.0:
 			return Vector2.ZERO
+		# Keep outside central boss auto-fire radius while traveling between alien worlds
+		var dir := (best_wpos - ctrl.player.pos).normalized()
+		if ctrl.boss_entity != null and ctrl.boss_entity.alive:
+			var from_boss := ctrl.player.pos - ctrl.boss_entity.pos
+			var bd := from_boss.length()
+			if bd < 325.0 and bd > 0.1:
+				var push_out := from_boss / bd
+				dir = (dir + push_out * 1.4).normalized()
+		return dir
 
 	if ctrl.boss_entity != null and ctrl.boss_entity.alive:
 		var to_b := ctrl.boss_entity.pos - ctrl.player.pos
