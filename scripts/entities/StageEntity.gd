@@ -18,6 +18,13 @@ var heal_value: float = 0.0
 var contact_dmg: float = 0.0
 var speed: float = 0.0
 
+var tier: int = 0
+var entity_name: String = ""
+var kin_state: String = ""
+var quest_id: String = ""
+var dangerous: bool = false
+var enraged: bool = false
+
 var state: String = "idle"
 var state_timer: float = 0.0
 var aux_timer: float = 0.0
@@ -43,7 +50,7 @@ func apply_damage(amount: float) -> float:
 	if not alive or amount <= 0.0:
 		return 0.0
 	var effective := amount
-	if kind == "void_dreadnought" and shield_ratio > 0.0:
+	if (kind == "void_dreadnought" or kind == "abyssal_leviathan") and shield_ratio > 0.0:
 		effective *= (1.0 - clampf(shield_ratio, 0.0, 0.85))
 	hp = maxf(0.0, hp - effective)
 	hit_flash = 0.16
@@ -83,6 +90,11 @@ func to_render_dict() -> Dictionary:
 		"rot": rot,
 		"radius": radius,
 		"hp_ratio": get_hp_ratio(),
+		"tier": tier,
+		"name": entity_name,
+		"kin_state": kin_state,
+		"dangerous": dangerous,
+		"enraged": enraged,
 		"state": state,
 		"telegraph_dir": telegraph_dir,
 		"hit_flash": hit_flash,

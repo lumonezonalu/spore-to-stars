@@ -10,6 +10,7 @@ var _particles: Array[Dictionary] = []
 var _rings: Array[Dictionary] = []
 var _beams: Array[Dictionary] = []
 var _floats: Array[Dictionary] = []
+var _sonar_waves: Array[Dictionary] = []
 
 var _shake_amp: float = 0.0
 var _shake_time: float = 0.0
@@ -42,6 +43,20 @@ func step(dt: float) -> void:
 		r["t"] = float(r["t"]) + dt
 		if float(r["t"]) >= float(r["dur"]):
 			_rings.remove_at(i)
+		dirty = true
+		i -= 1
+
+	# Update bio-sonar traveling waves
+	i = _sonar_waves.size() - 1
+	while i >= 0:
+		var sw: Dictionary = _sonar_waves[i]
+		sw["t"] = float(sw["t"]) + dt
+		if float(sw["t"]) >= float(sw["dur"]):
+			var has_target: bool = bool(sw.get("has_target", false))
+			if has_target:
+				spawn_ring(sw["to"], sw["color"], 72.0, 0.34)
+				spawn_ring(sw["to"], ArtPalette.S1_SONAR_GOLD, 48.0, 0.28)
+			_sonar_waves.remove_at(i)
 		dirty = true
 		i -= 1
 
@@ -83,6 +98,7 @@ func clear_all() -> void:
 	_rings.clear()
 	_beams.clear()
 	_floats.clear()
+	_sonar_waves.clear()
 	_shake_amp = 0.0
 	_shake_time = 0.0
 	queue_redraw()
@@ -129,6 +145,26 @@ func spawn_ring(pos: Vector2, color: Color, max_radius: float = 120.0, duration:
 		"t": 0.0,
 		"dur": maxf(0.08, duration),
 		"width": clampf(max_radius * 0.055, 3.5, 9.0),
+	})
+	queue_redraw()
+
+
+func spawn_sonar_wave(pos: Vector2, target_pos: Vector2, color: Color = ArtPalette.S1_SONAR_CYAN) -> void:
+	# Expanding double cyan-gold sonar rings at emitter
+	spawn_ring(pos, color, 155.0, 0.56)
+	spawn_ring(pos, ArtPalette.S1_SONAR_GOLD, 112.0, 0.44)
+
+	var diff: Vector2 = target_pos - pos
+	var dist: float = diff.length()
+	var has_target: bool = dist > 18.0
+	var travel_dur: float = clampf(dist / 680.0, 0.32, 0.85) if has_target else 0.52
+	_sonar_waves.append({
+		"from": pos,
+		"to": target_pos,
+		"color": color,
+		"has_target": has_target,
+		"t": 0.0,
+		"dur": travel_dur,
 	})
 	queue_redraw()
 
@@ -194,6 +230,38 @@ func _draw() -> void:
 		draw_arc(pos, rad, 0.0, TAU, 40, Color(col.r, col.g, col.b, alpha * 0.35), w * 2.1, true)
 		draw_arc(pos, rad, 0.0, TAU, 40, Color(col.r, col.g, col.b, alpha), w, true)
 		draw_arc(pos, rad, 0.0, TAU, 40, Color(1.0, 1.0, 1.0, alpha * 0.65), maxf(1.2, w * 0.35), true)
+
+	# 1b. Bio-sonar traveling directional pulse arcs
+	for sw in _sonar_waves:
+		var frac: float = clampf(float(sw["t"]) / float(sw["dur"]), 0.0, 1.0)
+		var col: Color = sw["color"]
+		var p0: Vector2 = sw["from"]
+		var p1: Vector2 = sw["to"]
+		var has_target: bool = bool(sw.get("has_target", false))
+		var alpha: float = sin(frac * PI) * 0.95
+		if has_target:
+			var diff: Vector2 = p1 - p0
+			var dist: float = diff.length()
+			var ang: float = diff.angle()
+			var dir: Vector2 = diff / maxf(1.0, dist)
+			# Subtle faint bio-sonar guide line linking caller and kin
+			draw_line(p0, p1, Color(col.r, col.g, col.b, alpha * 0.22), 2.2, true)
+			# 3 nested curved sonar wave fronts racing along the trajectory
+			for echo in range(3):
+				var ef: float = clampf(frac - float(echo) * 0.11, 0.0, 1.0)
+				if ef <= 0.01:
+					continue
+				var ea: float = (1.0 - float(echo) * 0.28) * (1.0 - ef * 0.25)
+				var wave_center: Vector2 = p0 + dir * (ef * dist)
+				var arc_r: float = 28.0 + ef * 24.0 - float(echo) * 6.0
+				var ecol: Color = ArtPalette.S1_SONAR_GOLD if echo == 1 else col
+				draw_arc(wave_center - dir * arc_r * 0.55, arc_r, ang - 0.72, ang + 0.72, 18, Color(ecol.r, ecol.g, ecol.b, ea * 0.36), 8.5, true)
+				draw_arc(wave_center - dir * arc_r * 0.55, arc_r, ang - 0.72, ang + 0.72, 18, Color(ecol.r, ecol.g, ecol.b, ea), 4.0, true)
+				draw_arc(wave_center - dir * arc_r * 0.55, arc_r, ang - 0.55, ang + 0.55, 14, Color(1.0, 1.0, 1.0, ea * 0.78), 1.6, true)
+		else:
+			# Omnidirectional extra bio-sonar echo ring
+			var rad: float = lerpf(16.0, 210.0, 1.0 - pow(1.0 - frac, 2.5))
+			draw_arc(p0, rad, 0.0, TAU, 44, Color(col.r, col.g, col.b, (1.0 - frac) * 0.85), 4.2, true)
 
 	# 2. Glowing laser & lightning beams
 	for b in _beams:

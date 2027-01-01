@@ -1,9 +1,10 @@
 class_name GameManager
 extends Node2D
 
-## Spore to Stars 主场景驱动控制器
+## Spore to Stars（孢子星途：万物飞升）主场景驱动控制器（V2.0 海洋进化 + 全中文 + 双端生命周期适配）
 ## 负责绑定 StageController、SaveManager、SoundSynth、HUDController 与全部 [ART] 渲染节点，
-## 驱动确定性步进（零 Engine.time_scale 篡改）、1.2s 无缝缩放镜头曲线、Stage 3 轨道槽位点击映射与图鉴持久化。
+## 驱动确定性步进（零 Engine.time_scale 篡改）、动态海洋镜头缩放、1.2s 无缝转场曲线、
+## Stage 1 海洋繁衍突变/声呐通信/任务确认/登岸进化、Stage 3 轨道槽位点击映射、图鉴持久化与 Android 返回/后台暂停。
 
 @onready var camera: Camera2D = $Camera2D
 @onready var backdrop_renderer: StageBackdropRenderer = $StageBackdropRenderer
@@ -27,6 +28,9 @@ var _pause_prev_phase: String = "playing"
 
 
 func _ready() -> void:
+	if is_inside_tree():
+		get_tree().quit_on_go_back = false
+
 	save_data = SaveManager.load_save(save_path)
 	if sound_synth != null:
 		sound_synth.set_muted(bool(save_data.get("muted", false)))
@@ -40,8 +44,18 @@ func _exit_tree() -> void:
 		vfx_manager.clear_all()
 
 
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_WM_GO_BACK_REQUEST:
+			handle_android_back()
+		NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT:
+			if controller.phase == "playing":
+				set_paused(true)
+
+
 func _connect_signals() -> void:
 	controller.evolution_requested.connect(_on_evolution_requested)
+	controller.mutation_requested.connect(_on_mutation_requested)
 	controller.stage_transition_started.connect(_on_stage_transition_started)
 	controller.stage_entered.connect(_on_stage_entered)
 	controller.run_ended.connect(_on_run_ended)
@@ -60,6 +74,11 @@ func _connect_signals() -> void:
 		hud.evolution_selected.connect(choose_evolution)
 		hud.build_action_requested.connect(_on_hud_build_action_requested)
 		hud.world_tapped.connect(handle_world_tap)
+		hud.repro_pressed.connect(trigger_reproduction)
+		hud.kin_comm_pressed.connect(communicate_with_kin)
+		hud.landfall_pressed.connect(trigger_landfall)
+		hud.quest_confirmed.connect(confirm_quest)
+		hud.mutation_resolved.connect(resolve_mutation)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -70,6 +89,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		if kev.keycode == KEY_SPACE or kev.keycode == KEY_ENTER:
 			if controller.phase == "playing":
 				trigger_pulse()
+		elif kev.keycode == KEY_R:
+			if controller.phase == "playing":
+				trigger_reproduction()
+		elif kev.keycode == KEY_E:
+			if controller.phase == "playing":
+				communicate_with_kin()
+		elif kev.keycode == KEY_L:
+			if controller.phase == "playing":
+				trigger_landfall()
 		elif kev.keycode == KEY_ESCAPE:
 			if controller.phase == "playing" or controller.phase == "paused":
 				set_paused(controller.phase != "paused")
@@ -119,7 +147,7 @@ func step_simulation(sim_dt: float) -> void:
 
 
 # ==============================================================================
-# 公共 API（供 HUD 与自动化测试调用）
+# 公共 API（供 HUD、移动端返回键与自动化测试调用）
 # ==============================================================================
 
 func start_new_run() -> void:
@@ -133,7 +161,8 @@ func start_new_run() -> void:
 	_camera_base_pos = controller.player.pos
 	if camera != null:
 		camera.position = _camera_base_pos
-		camera.zoom = Vector2.ONE
+		var init_z := controller.get_stage1_target_zoom()
+		camera.zoom = Vector2(init_z, init_z)
 	if hud != null:
 		hud.show_hud()
 		var meta := GameConfig.get_stage_meta(GameConfig.STAGE_TIDEPOOL)
@@ -176,6 +205,32 @@ func set_paused(paused: bool) -> void:
 			hud.hide_pause()
 
 
+func handle_android_back() -> String:
+	if hud != null and hud.is_codex_open():
+		hud.hide_codex()
+		if sound_synth != null:
+			sound_synth.play_button()
+		return "close_codex"
+
+	match controller.phase:
+		"playing":
+			set_paused(true)
+			return "pause"
+		"paused":
+			set_paused(false)
+			return "resume"
+		"evolution_pick", "mutation_pick", "transitioning":
+			return "ignored"
+		"victory", "defeat":
+			return_to_title()
+			return "return_to_title"
+		"title":
+			if is_inside_tree() and DisplayServer.get_name() != "headless":
+				get_tree().quit()
+			return "quit"
+	return "ignored"
+
+
 func toggle_mute() -> void:
 	var next_muted := not (sound_synth.is_muted() if sound_synth != null else bool(save_data.get("muted", false)))
 	if sound_synth != null:
@@ -211,6 +266,48 @@ func choose_evolution(choice_id: String) -> bool:
 		_sync_game_state_enum()
 		if hud != null:
 			hud.hide_evolution_picker()
+			hud.update_hud(controller.get_hud_snapshot())
+	return ok
+
+
+func trigger_reproduction() -> bool:
+	var ok := controller.trigger_reproduction()
+	if ok:
+		_sync_game_state_enum()
+		if hud != null:
+			hud.update_hud(controller.get_hud_snapshot())
+	return ok
+
+
+func resolve_mutation(mode: String) -> bool:
+	var ok := controller.resolve_mutation(mode)
+	if ok:
+		_sync_game_state_enum()
+		if hud != null:
+			hud.hide_mutation_picker()
+			hud.update_hud(controller.get_hud_snapshot())
+	return ok
+
+
+func communicate_with_kin() -> bool:
+	var ok := controller.communicate_with_nearest_kin()
+	if ok and hud != null:
+		hud.update_hud(controller.get_hud_snapshot())
+	return ok
+
+
+func confirm_quest(quest_id: String) -> bool:
+	var ok := controller.confirm_quest(quest_id)
+	if ok and hud != null:
+		hud.update_hud(controller.get_hud_snapshot())
+	return ok
+
+
+func trigger_landfall() -> bool:
+	var ok := controller.trigger_landfall()
+	if ok:
+		_sync_game_state_enum()
+		if hud != null:
 			hud.update_hud(controller.get_hud_snapshot())
 	return ok
 
@@ -261,7 +358,7 @@ func get_codex_data() -> Dictionary:
 
 
 # ==============================================================================
-# 镜头跟随、1.2s 缩放转场曲线与世界渲染同步
+# 镜头跟随、动态海洋缩放、1.2s 转场曲线与世界渲染同步
 # ==============================================================================
 
 func _update_camera(dt: float) -> void:
@@ -270,7 +367,10 @@ func _update_camera(dt: float) -> void:
 
 	var target_pos := controller.player.pos
 	var base_zoom := Vector2.ONE
-	if controller.current_stage == GameConfig.STAGE_PLANET:
+	if controller.current_stage == GameConfig.STAGE_TIDEPOOL:
+		var z := controller.get_stage1_target_zoom()
+		base_zoom = Vector2(z, z)
+	elif controller.current_stage == GameConfig.STAGE_PLANET:
 		# 稍微下移焦点，让旋转行星与 6 槽位完整居中于顶部 HUD 与底部快速建造条之间
 		target_pos = Vector2(0.0, 26.0)
 		base_zoom = Vector2(0.92, 0.92)
@@ -284,7 +384,7 @@ func _update_camera(dt: float) -> void:
 		var zoom_scale := 1.0 - 0.44 * sin(t * PI)
 		camera.zoom = Vector2(zoom_scale, zoom_scale)
 	else:
-		camera.zoom = camera.zoom.lerp(base_zoom, clampf(dt * 6.0, 0.0, 1.0))
+		camera.zoom = camera.zoom.lerp(base_zoom, clampf(dt * 5.0, 0.0, 1.0))
 
 	var shake := vfx_manager.get_shake_offset() if vfx_manager != null else Vector2.ZERO
 	camera.position = _camera_base_pos + shake
@@ -305,7 +405,8 @@ func _sync_renderers(_dt: float) -> void:
 			trans_t,
 			controller.transition_from_stage,
 			controller.transition_to_stage,
-			arena_r
+			arena_r,
+			controller.get_backdrop_extra_state()
 		)
 	if entity_renderer != null:
 		entity_renderer.set_world_state(controller.get_world_render_state())
@@ -315,9 +416,11 @@ func _sync_renderers(_dt: float) -> void:
 
 func _render_title_showcase() -> void:
 	var unlocked: Array = save_data.get("unlocked_forms", [])
+	var unlocked_subs: Array = save_data.get("unlocked_subspecies", [])
 	var has_form := unlocked.size() > 0
 	var show_stage := GameConfig.STAGE_COSMOS if has_form else GameConfig.STAGE_TIDEPOOL
 	var show_form := String(unlocked[unlocked.size() - 1]) if has_form else ""
+	var show_sub := String(unlocked_subs[unlocked_subs.size() - 1]) if unlocked_subs.size() > 0 else ""
 
 	if backdrop_renderer != null:
 		backdrop_renderer.set_stage_state(
@@ -327,7 +430,8 @@ func _render_title_showcase() -> void:
 			0.0,
 			show_stage,
 			show_stage,
-			GameConfig.get_arena_radius(show_stage)
+			GameConfig.get_arena_radius(show_stage),
+			{}
 		)
 	if entity_renderer != null:
 		entity_renderer.set_world_state({
@@ -347,10 +451,19 @@ func _render_title_showcase() -> void:
 			"stage": show_stage,
 			"player_pos": orbit,
 			"player_rot": -PI * 0.5 + sin(_title_anim_t * 1.1) * 0.25,
-			"player_radius": 34.0 if has_form else 28.0,
+			"player_radius": 34.0 if has_form else 26.0,
 			"player_hp_ratio": 1.0,
 			"player_shield_ratio": 0.0,
 			"traits": show_traits,
+			"ocean_tier": 2,
+			"metabolism": "mixotroph",
+			"organs": ["organ_streamline", "organ_vision"],
+			"subspecies": show_sub,
+			"in_kelp_stealth": false,
+			"in_sunbeam": true,
+			"bio_energy": 65.0,
+			"buddies": [],
+			"brood_allies": [],
 			"affinity": {"apex": 0, "titan": 0, "quantum": 0},
 			"followers": [],
 			"drones": [],
@@ -375,7 +488,7 @@ func _sync_game_state_enum() -> void:
 			game_state = GameConfig.GameState.TITLE
 		"playing":
 			game_state = GameConfig.GameState.PLAYING
-		"evolution_pick":
+		"evolution_pick", "mutation_pick":
 			game_state = GameConfig.GameState.EVOLUTION_PICK
 		"transitioning":
 			game_state = GameConfig.GameState.TRANSITIONING
@@ -396,6 +509,17 @@ func _on_evolution_requested(pick_id: String, choices: Array, signature_form: St
 	if hud != null:
 		var next_s := mini(controller.current_stage + 1, GameConfig.STAGE_COSMOS)
 		hud.show_evolution_picker(pick_id, choices, signature_form, controller.player.traits, next_s)
+
+
+func _on_mutation_requested(mutation_def: Dictionary) -> void:
+	_sync_game_state_enum()
+	if hud != null:
+		var cur_sub_id: String = controller.player.subspecies
+		var cur_sub_name := "原生海洋体"
+		if not cur_sub_id.is_empty():
+			var sdef := GameConfig.get_subspecies_def(cur_sub_id)
+			cur_sub_name = String(sdef.get("name", cur_sub_id))
+		hud.show_mutation_picker(mutation_def, cur_sub_name, controller.player.traits)
 
 
 func _on_stage_transition_started(_from_stage: int, to_stage: int) -> void:
@@ -427,7 +551,8 @@ func _on_run_ended(victory: bool, summary: Dictionary) -> void:
 		int(summary.get("stars", 0)),
 		int(summary.get("score", controller.score)),
 		form_id,
-		summary.get("picked_traits", []) as Array
+		summary.get("picked_traits", []) as Array,
+		controller.player.discovered_subspecies
 	)
 	SaveManager.write_save(save_data, save_path)
 
@@ -454,6 +579,12 @@ func _on_vfx_event(event_type: String, payload: Dictionary) -> void:
 				payload.get("color", ArtPalette.QUANTUM_PRIMARY) as Color,
 				float(payload.get("max_radius", 120.0)),
 				float(payload.get("duration", 0.36))
+			)
+		"sonar_notify":
+			vfx_manager.spawn_sonar_wave(
+				payload.get("pos", Vector2.ZERO) as Vector2,
+				payload.get("target_pos", Vector2.ZERO) as Vector2,
+				payload.get("color", ArtPalette.S1_SONAR_CYAN) as Color
 			)
 		"float_text":
 			vfx_manager.spawn_float_text(
