@@ -60,6 +60,11 @@ var in_kelp_stealth: bool = false
 var stealth_exit_boost_timer: float = 0.0
 var nerve_dodge_cd: float = 0.0
 var jet_dash_timer: float = 0.0
+var diet_balance: float = 0.0
+var poison_trail_cd: float = 0.0
+var electric_zap_cd: float = 0.0
+var last_rot: float = -PI * 0.5
+var spin_accum: float = 0.0
 
 
 func _init() -> void:
@@ -112,6 +117,11 @@ func reset_for_new_run() -> void:
 	stealth_exit_boost_timer = 0.0
 	nerve_dodge_cd = 0.0
 	jet_dash_timer = 0.0
+	diet_balance = 0.0
+	poison_trail_cd = 0.0
+	electric_zap_cd = 0.0
+	last_rot = -PI * 0.5
+	spin_accum = 0.0
 	shield = 0.0
 	max_shield = 40.0
 	shield_timer = 0.0
@@ -147,6 +157,10 @@ func configure_for_stage(stage: int) -> void:
 	stealth_exit_boost_timer = 0.0
 	nerve_dodge_cd = 0.0
 	jet_dash_timer = 0.0
+	poison_trail_cd = 0.0
+	electric_zap_cd = 0.0
+	last_rot = rot
+	spin_accum = 0.0
 
 	match current_stage:
 		GameConfig.STAGE_TIDEPOOL:
@@ -174,6 +188,27 @@ func configure_for_stage(stage: int) -> void:
 ## 查询是否已进化指定海洋器官
 func has_organ(organ_id: String) -> bool:
 	return organs.has(organ_id)
+
+
+## 调整经典 Spore 细胞期食性平衡（-100 草食 ← 0 杂食 → +100 肉食）
+func shift_diet(delta: float) -> void:
+	diet_balance = clampf(diet_balance + delta, -100.0, 100.0)
+
+
+func get_diet_type() -> String:
+	return GameConfig.get_diet_type(diet_balance)
+
+
+func get_diet_card() -> Dictionary:
+	return GameConfig.get_diet_card(get_diet_type())
+
+
+func has_poison_immunity() -> bool:
+	return has_organ("organ_poison")
+
+
+func has_electric_immunity() -> bool:
+	return has_organ("organ_electric")
 
 
 ## 添加海洋器官（同步更新 organs、picked_trait_ids、affinity、max_hp、pulse_max_cd）
@@ -340,6 +375,8 @@ func get_move_speed(stage: int) -> float:
 			mult += 0.10
 	if stealth_exit_boost_timer > 0.0:
 		mult += 0.28
+	if stage >= GameConfig.STAGE_TRIBE and get_diet_type() == "carnivore":
+		mult += 0.06
 	if stage == GameConfig.STAGE_COSMOS:
 		mult *= float(core_buffs.get("speed_mult", 1.0))
 	return base * mult
@@ -362,6 +399,8 @@ func get_pickup_radius(stage: int) -> float:
 		base *= 1.30
 	if subspecies == "sonic_dolphin":
 		base *= 1.25
+	if stage >= GameConfig.STAGE_TRIBE and get_diet_type() == "omnivore":
+		base *= 1.20
 	return base
 
 
@@ -380,6 +419,12 @@ func get_damage_multiplier() -> float:
 			mult *= 1.22
 		"crimson_shark":
 			mult *= 1.18
+	if current_stage >= GameConfig.STAGE_TRIBE:
+		match get_diet_type():
+			"carnivore":
+				mult *= 1.12
+			"omnivore":
+				mult *= 1.06
 	if current_stage == GameConfig.STAGE_COSMOS:
 		mult *= float(core_buffs.get("dmg_mult", 1.0))
 		if signature_bonus:
@@ -426,6 +471,8 @@ func get_pulse_max_cd(stage: int) -> float:
 	if String(traits.get("locomotion", "")) == "ion_cilia":
 		mult *= 0.85
 	if String(traits.get("body", "")) == "ion_flagella":
+		mult *= 0.90
+	if stage >= GameConfig.STAGE_TRIBE and get_diet_type() == "omnivore":
 		mult *= 0.90
 	if stage == GameConfig.STAGE_COSMOS:
 		mult *= float(core_buffs.get("cd_mult", 1.0))
@@ -518,6 +565,10 @@ func tick_timers(dt: float, stage: int) -> void:
 		nerve_dodge_cd = maxf(0.0, nerve_dodge_cd - dt)
 	if jet_dash_timer > 0.0:
 		jet_dash_timer = maxf(0.0, jet_dash_timer - dt)
+	if poison_trail_cd > 0.0:
+		poison_trail_cd = maxf(0.0, poison_trail_cd - dt)
+	if electric_zap_cd > 0.0:
+		electric_zap_cd = maxf(0.0, electric_zap_cd - dt)
 	if shield_timer > 0.0:
 		shield_timer = maxf(0.0, shield_timer - dt)
 		if shield_timer <= 0.0:
@@ -527,6 +578,9 @@ func tick_timers(dt: float, stage: int) -> void:
 	if stage == GameConfig.STAGE_TIDEPOOL and out_of_combat_timer >= GameConfig.STAGE1_OOC_DELAY and hp > 0.0 and hp < max_hp:
 		var regen_mult := 2.0 if has_organ("organ_streamline") else 1.0
 		heal(GameConfig.STAGE1_OOC_REGEN * regen_mult * dt)
+
+	if stage >= GameConfig.STAGE_TRIBE and get_diet_type() == "herbivore" and hp > 0.0 and hp < max_hp:
+		heal(1.8 * dt)
 
 	if subspecies == "solar_crystal" and hp > 0.0 and hp < max_hp:
 		heal(2.0 * dt)
@@ -580,6 +634,7 @@ func capture_stage_snapshot() -> Dictionary:
 		"discovered_subspecies": discovered_subspecies.duplicate(),
 		"bio_energy": bio_energy,
 		"repro_energy": repro_energy,
+		"diet_balance": diet_balance,
 	}
 
 
@@ -613,11 +668,16 @@ func restore_stage_snapshot(snap: Dictionary) -> void:
 			discovered_subspecies.append(sid as String)
 	bio_energy = float(snap.get("bio_energy", 0.0))
 	repro_energy = float(snap.get("repro_energy", 0.0))
+	diet_balance = clampf(float(snap.get("diet_balance", 0.0)), -100.0, 100.0)
 	in_sunbeam = false
 	in_kelp_stealth = false
 	stealth_exit_boost_timer = 0.0
 	nerve_dodge_cd = 0.0
 	jet_dash_timer = 0.0
+	poison_trail_cd = 0.0
+	electric_zap_cd = 0.0
+	last_rot = rot
+	spin_accum = 0.0
 	collected_cores.clear()
 	core_buffs = {
 		"dmg_mult": 1.0,
@@ -686,6 +746,12 @@ func _compute_max_hp(stage: int) -> float:
 		base += 30.0
 	if String(traits.get("body", "")) == "shell_carapace":
 		base += 35.0
+	if stage >= GameConfig.STAGE_TRIBE:
+		match get_diet_type():
+			"herbivore":
+				base *= 1.12
+			"omnivore":
+				base *= 1.06
 	if stage == GameConfig.STAGE_COSMOS:
 		base += float(core_buffs.get("max_hp_bonus", 0.0))
 		if signature_bonus:

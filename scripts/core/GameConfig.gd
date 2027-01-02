@@ -110,6 +110,8 @@ const ALL_TRAIT_IDS: Array[String] = [
 	"organ_streamline",
 	"organ_vision",
 	"organ_nerves",
+	"organ_poison",
+	"organ_electric",
 	"whip_tail",
 	"gel_fin",
 	"ion_cilia",
@@ -216,6 +218,7 @@ const STAGE1_CURRENTS := [
 # 北方阳光登岸浅滩
 const STAGE1_SHORE_POS := Vector2(0.0, -790.0)
 const STAGE1_SHORE_RADIUS := 120.0
+const STAGE1_BG_SILHOUETTE_COUNT := 4
 
 # 海洋生物实体生态梯度表
 const STAGE1_ENTITIES := {
@@ -349,9 +352,19 @@ const STAGE1_ENTITIES := {
 		"dash_dmg": 32.0,
 		"enrage_hp_ratio": 0.45,
 	},
+	"part_orb": {
+		"cap": 3,
+		"spawn_interval": 999.0,
+		"hp": 0.0,
+		"speed": 14.0,
+		"radius": 13.0,
+		"dna": 15.0,
+		"heal": 8.0,
+		"score": 45,
+	},
 }
 
-# 七大可筛选器官进化池
+# 九大可筛选器官进化池
 const STAGE1_ORGANS := [
 	{
 		"id": "organ_jaws",
@@ -449,7 +462,65 @@ const STAGE1_ORGANS := [
 		"dodge_slow": 0.45,
 		"dodge_slow_dur": 2.0,
 	},
+	{
+		"id": "organ_poison",
+		"slot": "organ",
+		"name": "毒腺囊泡",
+		"affinity": "titan",
+		"affinity_pts": 1,
+		"tag": "泰坦 +1 • 毒雾免疫",
+		"desc": "游动留毒雾，转圈放毒云，免疫毒刺，对巨兽 +40% 伤",
+		"accent_key": "titan",
+		"poison_dmg": 12.0,
+		"poison_immunity": true,
+		"epic_bonus": 0.40,
+	},
+	{
+		"id": "organ_electric",
+		"slot": "organ",
+		"name": "生物电囊",
+		"affinity": "quantum",
+		"affinity_pts": 1,
+		"tag": "灵能 +1 • 放电破盾",
+		"desc": "周期放电麻痹周围并免疫电击，对巨兽 +40% 伤",
+		"accent_key": "quantum",
+		"electric_dmg": 28.0,
+		"electric_cd": 5.0,
+		"electric_range": 135.0,
+		"electric_immunity": true,
+		"epic_bonus": 0.40,
+	},
 ]
+
+# 经典 Spore 细胞期食性后果能力卡
+const STAGE1_DIET_CARDS := {
+	"herbivore": {
+		"id": "herbivore",
+		"name": "草食·自然恩泽",
+		"short": "草食",
+		"desc": "后续阶段生命 +12%，脱战与持续回血 +1.8/s",
+		"max_hp_mult": 0.12,
+		"regen_add": 1.8,
+	},
+	"carnivore": {
+		"id": "carnivore",
+		"name": "肉食·掠食本能",
+		"short": "肉食",
+		"desc": "后续阶段攻击与脉冲伤害 +12%，移速 +6%",
+		"dmg_mult": 0.12,
+		"speed_mult": 0.06,
+	},
+	"omnivore": {
+		"id": "omnivore",
+		"name": "杂食·适应大师",
+		"short": "杂食",
+		"desc": "后续阶段冷却 -10%，拾取 +20%，血量与伤害 +6%",
+		"cd_reduce": 0.10,
+		"pickup_mult": 0.20,
+		"max_hp_mult": 0.06,
+		"dmg_mult": 0.06,
+	},
+}
 
 # 八大繁衍基因突变亚种
 const STAGE1_SUBSPECIES := [
@@ -1205,7 +1276,7 @@ static func get_trait_def(trait_id: String) -> Dictionary:
 	return {}
 
 
-## 从 7 大海洋器官池中随机抽取 3 个不重复未拥有器官；不足 3 个时从已拥有器官中补足进阶强化版
+## 从 9 大海洋器官池中随机抽取 3 个不重复未拥有器官；不足 3 个时从已拥有器官中补足进阶强化版
 static func get_organ_choices(owned_organs: Array, rng: RandomNumberGenerator = null) -> Array[Dictionary]:
 	var r := rng
 	if r == null:
@@ -1431,3 +1502,19 @@ static func get_arena_radius(stage: int) -> float:
 ## 返回全部 6 个进化节点 pick_id（保留 s1_mid 以完全兼容旧接口）
 static func get_all_pick_ids() -> Array[String]:
 	return ["s1_metabolism", "s1_mid", "s1_end", "s2_mid", "s2_end", "s3_end"]
+
+
+## 按食性平衡值判定经典 Spore 细胞期食性路线（<= -25 草食，>= 25 肉食，否则杂食）
+static func get_diet_type(diet_balance: float) -> String:
+	if diet_balance <= -25.0:
+		return "herbivore"
+	if diet_balance >= 25.0:
+		return "carnivore"
+	return "omnivore"
+
+
+## 按 diet_type 查询食性后果能力卡定义（未命中时回退至 omnivore）
+static func get_diet_card(diet_type: String) -> Dictionary:
+	if STAGE1_DIET_CARDS.has(diet_type):
+		return (STAGE1_DIET_CARDS[diet_type] as Dictionary).duplicate(true)
+	return (STAGE1_DIET_CARDS["omnivore"] as Dictionary).duplicate(true)

@@ -305,11 +305,12 @@ func _suite1_v2_config_organs_subspecies_boss() -> void:
 		_check(String(m.get("slot", "")) == "metabolism", "S1.metabolism_slot_%s" % String(m.get("id", "")))
 	_check(metab_ids == ["heterotroph", "autotroph", "mixotroph"], "S1.three_metabolisms_ids", str(metab_ids))
 
-	# 2. Seven Stage 1 Organs & get_organ_choices()
-	_check(GameConfig.STAGE1_ORGANS.size() == 7, "S1.seven_stage1_organs", "count=%d" % GameConfig.STAGE1_ORGANS.size())
+	# 2. Nine Stage 1 Organs & get_organ_choices() (includes classic Spore poison & electric)
+	_check(GameConfig.STAGE1_ORGANS.size() == 9, "S1.nine_stage1_organs", "count=%d" % GameConfig.STAGE1_ORGANS.size())
 	var expected_organs := [
 		"organ_jaws", "organ_spines", "organ_scales", "organ_jets",
 		"organ_streamline", "organ_vision", "organ_nerves",
+		"organ_poison", "organ_electric",
 	]
 	for oid in expected_organs:
 		var odef := GameConfig.get_organ_def(oid)
@@ -332,18 +333,31 @@ func _suite1_v2_config_organs_subspecies_boss() -> void:
 		_check(not d0_ids.has(oid), "S1.organ_draw0_distinct_%s" % oid)
 		d0_ids[oid] = true
 
-	var owned5 := ["organ_jaws", "organ_spines", "organ_scales", "organ_jets", "organ_streamline"]
-	var draw5 := GameConfig.get_organ_choices(owned5, det_rng)
-	_check(draw5.size() == 3, "S1.organ_choices_draw3_with_5_owned")
-	var unowned_in_draw5 := 0
-	var upgraded_in_draw5 := 0
-	for o in draw5:
+	var owned7 := [
+		"organ_jaws", "organ_spines", "organ_scales", "organ_jets",
+		"organ_streamline", "organ_poison", "organ_electric",
+	]
+	var draw7 := GameConfig.get_organ_choices(owned7, det_rng)
+	_check(draw7.size() == 3, "S1.organ_choices_draw3_with_7_owned")
+	var unowned_in_draw7 := 0
+	var upgraded_in_draw7 := 0
+	for o in draw7:
 		var oid := String(o.get("id", ""))
-		if not owned5.has(oid):
-			unowned_in_draw5 += 1
+		if not owned7.has(oid):
+			unowned_in_draw7 += 1
 		if bool(o.get("upgraded", false)):
-			upgraded_in_draw5 += 1
-	_check(unowned_in_draw5 == 2 and upgraded_in_draw5 == 1, "S1.organ_draw5_2unowned_1upgraded", "u=%d upg=%d" % [unowned_in_draw5, upgraded_in_draw5])
+			upgraded_in_draw7 += 1
+	_check(unowned_in_draw7 == 2 and upgraded_in_draw7 == 1, "S1.organ_draw7_2unowned_1upgraded", "u=%d upg=%d" % [unowned_in_draw7, upgraded_in_draw7])
+
+	# Verify part_orb & classic Spore diet consequence cards
+	_check(GameConfig.STAGE1_ENTITIES.has("part_orb"), "S1.stage1_has_part_orb")
+	_check(GameConfig.get_diet_type(-40.0) == "herbivore", "S1.diet_type_herbivore")
+	_check(GameConfig.get_diet_type(0.0) == "omnivore", "S1.diet_type_omnivore")
+	_check(GameConfig.get_diet_type(55.0) == "carnivore", "S1.diet_type_carnivore")
+	for dt_id in ["herbivore", "omnivore", "carnivore"]:
+		var dcard := GameConfig.get_diet_card(dt_id)
+		_check(String(dcard.get("id", "")) == dt_id, "S1.diet_card_valid_%s" % dt_id)
+		_check(not String(dcard.get("name", "")).is_empty(), "S1.diet_card_name_%s" % dt_id)
 
 	# 3. Eight Stage 1 Subspecies & get_random_subspecies()
 	_check(GameConfig.STAGE1_SUBSPECIES.size() == 8, "S1.eight_stage1_subspecies")
@@ -850,32 +864,52 @@ func _suite3_full_v2_playthrough_back_and_smoke() -> void:
 	if ctrl.ocean_boss_entity != null:
 		lev_shield_history.append(ctrl.ocean_boss_entity.shield_ratio)
 
-	for q_round in range(3):
-		# Find an available ocean_kin and approach within comm range
-		var kin := _find_available_kin(ctrl)
-		_check(kin != null, "S3.kin_available_round_%d" % (q_round + 1))
-		if kin == null:
-			break
-		ctrl.player.pos = kin.pos + Vector2(105.0, 0.0)
-		gm.set_move_input(Vector2.ZERO)
-		gm.step_simulation(dt)
-		if ctrl.phase == "evolution_pick" and ctrl.pending_pick_id.begins_with("s1_organ_"):
-			var pid_b := ctrl.pending_pick_id
-			organ_picks_seen.append(pid_b)
-			_check(ctrl.pending_choices.size() == 3, "S3.%s_offers_3_organs" % pid_b)
-			var pick_b := _pick_preferred_organ(ctrl.pending_choices, preferred_organs)
-			_check(gm.choose_evolution(pick_b), "S3.%s_choose_%s" % [pid_b, pick_b])
-			_check(ctrl.player.has_organ(pick_b), "S3.%s_equipped_%s" % [pid_b, pick_b])
-			gm.step_simulation(dt)
-		_check(bool(gm.get_hud_snapshot().get("nearby_kin_available", false)), "S3.nearby_kin_detected_round_%d" % (q_round + 1))
-		_check(gm.communicate_with_kin(), "S3.communicate_with_kin_round_%d" % (q_round + 1))
-		_check(ctrl.active_quests.size() >= 1, "S3.quest_added_round_%d" % (q_round + 1))
+	# Verify right-edge quest drawer starts collapsed (Style A)
+	_check(not gm.hud._quest_drawer_open, "S3.quest_drawer_collapsed_by_default")
 
-		var cur_q: Dictionary = ctrl.active_quests[ctrl.active_quests.size() - 1]
+	for q_round in range(3):
+		var cur_q: Dictionary = {}
+		if ctrl.active_quests.size() > 0:
+			cur_q = ctrl.active_quests[0]
+		else:
+			var kin := _find_available_kin(ctrl)
+			if kin == null:
+				# Spawn a fresh available kin if earlier random roam auto-consumed the 4th kin
+				var kcfg: Dictionary = GameConfig.STAGE1_ENTITIES["ocean_kin"]
+				var fresh_kin := ctrl._make_entity("ocean_kin", ctrl.player.pos + Vector2(110.0, 0.0), float(kcfg["radius"]), float(kcfg["hp"]))
+				fresh_kin.speed = float(kcfg["speed"])
+				fresh_kin.tier = 1
+				fresh_kin.entity_name = "星辉同伴"
+				fresh_kin.kin_state = "available"
+				ctrl.entities.append(fresh_kin)
+				kin = fresh_kin
+			_check(kin != null, "S3.kin_available_round_%d" % (q_round + 1))
+			if kin == null:
+				break
+			ctrl.player.pos = kin.pos + Vector2(105.0, 0.0)
+			gm.set_move_input(Vector2.ZERO)
+			gm.step_simulation(dt)
+			if ctrl.phase == "evolution_pick" and ctrl.pending_pick_id.begins_with("s1_organ_"):
+				var pid_b := ctrl.pending_pick_id
+				organ_picks_seen.append(pid_b)
+				_check(ctrl.pending_choices.size() == 3, "S3.%s_offers_3_organs" % pid_b)
+				var pick_b := _pick_preferred_organ(ctrl.pending_choices, preferred_organs)
+				_check(gm.choose_evolution(pick_b), "S3.%s_choose_%s" % [pid_b, pick_b])
+				_check(ctrl.player.has_organ(pick_b), "S3.%s_equipped_%s" % [pid_b, pick_b])
+				gm.step_simulation(dt)
+			_check(bool(gm.get_hud_snapshot().get("nearby_kin_available", false)), "S3.nearby_kin_detected_round_%d" % (q_round + 1))
+			_check(gm.communicate_with_kin(), "S3.communicate_with_kin_round_%d" % (q_round + 1))
+			_check(ctrl.active_quests.size() >= 1, "S3.quest_added_round_%d" % (q_round + 1))
+			cur_q = ctrl.active_quests[ctrl.active_quests.size() - 1]
+
 		var qid := String(cur_q["id"])
 		var qtype := String(cur_q["type"])
 		var q_completed := _complete_stage1_quest(gm, ctrl, qid, qtype, dt, organ_picks_seen, preferred_organs)
 		_check(q_completed, "S3.quest_completed_%s_round_%d" % [qtype, q_round + 1])
+
+		# Verify quick-confirm HUD state lights up when quest finishes
+		var qsnap := gm.get_hud_snapshot()
+		_check(bool(qsnap.get("has_completed_quest", false)), "S3.hud_has_completed_quest_round_%d" % (q_round + 1))
 
 		_check(gm.confirm_quest(qid), "S3.confirm_quest_round_%d" % (q_round + 1))
 		_check(ctrl.buddies.size() == q_round + 1, "S3.buddies_count_%d" % (q_round + 1), "count=%d" % ctrl.buddies.size())
@@ -884,6 +918,22 @@ func _suite3_full_v2_playthrough_back_and_smoke() -> void:
 			var exp_sh := GameConfig.get_leviathan_shield_ratio(ctrl.buddies.size())
 			_check_near(ctrl.ocean_boss_entity.shield_ratio, exp_sh, 0.001, "S3.leviathan_shield_after_buddy_%d" % (q_round + 1))
 			lev_shield_history.append(ctrl.ocean_boss_entity.shield_ratio)
+
+	# Verify classic Spore poison, electric, and spine eye-poke blindness mechanics
+	ctrl.player.add_organ("organ_poison")
+	ctrl.player.add_organ("organ_electric")
+	ctrl.player.add_organ("organ_spines")
+	_check(ctrl.player.has_poison_immunity(), "S3.spore_poison_immunity")
+	_check(ctrl.player.has_electric_immunity(), "S3.spore_electric_immunity")
+	if ctrl.ocean_boss_entity != null and ctrl.ocean_boss_entity.alive:
+		ctrl.ocean_boss_entity.rot = 0.0
+		ctrl.ocean_boss_entity.blind_timer = 0.0
+		ctrl.player.pos = ctrl.ocean_boss_entity.pos + Vector2(ctrl.ocean_boss_entity.radius + ctrl.player.radius - 2.0, 0.0)
+		var hp_pre_spine := ctrl.player.hp
+		var blocked := ctrl._try_spine_counter_hit(ctrl.ocean_boss_entity)
+		_check(blocked, "S3.spore_spine_blocks_frontal_jaws")
+		_check(ctrl.ocean_boss_entity.blind_timer > 0.0, "S3.spore_spine_blinds_enemy_eyes")
+		_check_near(ctrl.player.hp, hp_pre_spine, 0.01, "S3.spore_spine_zero_hp_lost")
 
 	_metrics["leviathan_shield_progression"] = str(lev_shield_history)
 

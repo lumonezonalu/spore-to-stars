@@ -31,6 +31,7 @@ var aux_timer: float = 0.0
 var summon_timer: float = 0.0
 var slow_timer: float = 0.0
 var stun_timer: float = 0.0
+var blind_timer: float = 0.0
 var burn_timer: float = 0.0
 var burn_dps: float = 0.0
 var telegraph_dir: Vector2 = Vector2.RIGHT
@@ -66,6 +67,8 @@ func tick_status(dt: float) -> float:
 		slow_timer = maxf(0.0, slow_timer - dt)
 	if stun_timer > 0.0:
 		stun_timer = maxf(0.0, stun_timer - dt)
+	if blind_timer > 0.0:
+		blind_timer = maxf(0.0, blind_timer - dt)
 	var burn_dealt := 0.0
 	if burn_timer > 0.0 and alive:
 		burn_timer = maxf(0.0, burn_timer - dt)
@@ -77,6 +80,8 @@ func tick_status(dt: float) -> float:
 func get_effective_speed() -> float:
 	if stun_timer > 0.0:
 		return 0.0
+	if blind_timer > 0.0:
+		return speed * 0.45
 	if slow_timer > 0.0:
 		return speed * 0.55
 	return speed
@@ -102,5 +107,6 @@ func to_render_dict() -> Dictionary:
 		"shield_ratio": shield_ratio,
 		"slow_timer": slow_timer,
 		"stun_timer": stun_timer,
+		"blind_timer": blind_timer,
 		"burn_timer": burn_timer,
 	}
