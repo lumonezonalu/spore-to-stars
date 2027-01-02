@@ -305,12 +305,12 @@ func _suite1_v2_config_organs_subspecies_boss() -> void:
 		_check(String(m.get("slot", "")) == "metabolism", "S1.metabolism_slot_%s" % String(m.get("id", "")))
 	_check(metab_ids == ["heterotroph", "autotroph", "mixotroph"], "S1.three_metabolisms_ids", str(metab_ids))
 
-	# 2. Nine Stage 1 Organs & get_organ_choices() (includes classic Spore poison & electric)
-	_check(GameConfig.STAGE1_ORGANS.size() == 9, "S1.nine_stage1_organs", "count=%d" % GameConfig.STAGE1_ORGANS.size())
+	# 2. Ten Stage 1 Organs & get_organ_choices() (includes classic Spore poison/electric + V3.1 dart tube)
+	_check(GameConfig.STAGE1_ORGANS.size() == 10, "S1.ten_stage1_organs", "count=%d" % GameConfig.STAGE1_ORGANS.size())
 	var expected_organs := [
 		"organ_jaws", "organ_spines", "organ_scales", "organ_jets",
 		"organ_streamline", "organ_vision", "organ_nerves",
-		"organ_poison", "organ_electric",
+		"organ_poison", "organ_electric", "organ_dart",
 	]
 	for oid in expected_organs:
 		var odef := GameConfig.get_organ_def(oid)
@@ -333,21 +333,21 @@ func _suite1_v2_config_organs_subspecies_boss() -> void:
 		_check(not d0_ids.has(oid), "S1.organ_draw0_distinct_%s" % oid)
 		d0_ids[oid] = true
 
-	var owned7 := [
+	var owned8 := [
 		"organ_jaws", "organ_spines", "organ_scales", "organ_jets",
-		"organ_streamline", "organ_poison", "organ_electric",
+		"organ_streamline", "organ_poison", "organ_electric", "organ_dart",
 	]
-	var draw7 := GameConfig.get_organ_choices(owned7, det_rng)
-	_check(draw7.size() == 3, "S1.organ_choices_draw3_with_7_owned")
+	var draw7 := GameConfig.get_organ_choices(owned8, det_rng)
+	_check(draw7.size() == 3, "S1.organ_choices_draw3_with_8_owned")
 	var unowned_in_draw7 := 0
 	var upgraded_in_draw7 := 0
 	for o in draw7:
 		var oid := String(o.get("id", ""))
-		if not owned7.has(oid):
+		if not owned8.has(oid):
 			unowned_in_draw7 += 1
 		if bool(o.get("upgraded", false)):
 			upgraded_in_draw7 += 1
-	_check(unowned_in_draw7 == 2 and upgraded_in_draw7 == 1, "S1.organ_draw7_2unowned_1upgraded", "u=%d upg=%d" % [unowned_in_draw7, upgraded_in_draw7])
+	_check(unowned_in_draw7 == 2 and upgraded_in_draw7 == 1, "S1.organ_draw8_2unowned_1upgraded", "u=%d upg=%d" % [unowned_in_draw7, upgraded_in_draw7])
 
 	# Verify part_orb & classic Spore diet consequence cards
 	_check(GameConfig.STAGE1_ENTITIES.has("part_orb"), "S1.stage1_has_part_orb")
@@ -949,12 +949,15 @@ func _suite3_full_v2_playthrough_back_and_smoke() -> void:
 				var pick3 := _pick_preferred_organ(ctrl.pending_choices, preferred_organs)
 				_check(gm.choose_evolution(pick3), "S3.s1_organ_3_choose_%s" % pick3)
 				_check(ctrl.player.has_organ(pick3), "S3.s1_organ_3_equipped_%s" % pick3)
-			elif ctrl.pending_pick_id in ["s1_organ_1", "s1_organ_2"]:
-				organ_picks_seen.append(ctrl.pending_pick_id)
-				var pick_o := _pick_preferred_organ(ctrl.pending_choices, preferred_organs)
+			elif ctrl.pending_pick_id in ["s1_organ_1", "s1_organ_2", "s1_organ_bonus", "s1_metabolism"]:
+				if ctrl.pending_pick_id in ["s1_organ_1", "s1_organ_2"]:
+					organ_picks_seen.append(ctrl.pending_pick_id)
+				var pick_o := _pick_preferred_organ(ctrl.pending_choices, preferred_organs) if ctrl.pending_pick_id != "s1_metabolism" else String(ctrl.pending_choices[0].get("id", "mixotroph"))
 				gm.choose_evolution(pick_o)
 			else:
 				break
+		elif ctrl.phase == "defeat":
+			break
 		else:
 			if ctrl.ocean_boss_defeated and organ_picks_seen.has("s1_organ_3"):
 				break
@@ -965,7 +968,8 @@ func _suite3_full_v2_playthrough_back_and_smoke() -> void:
 		gm.step_simulation(dt)
 
 	_check(organ_picks_seen.has("s1_organ_3"), "S3.stage1_reached_s1_organ_3")
-	_check(ctrl.ocean_boss_defeated, "S3.abyssal_leviathan_defeated")
+	var b_hp_dbg := ctrl.ocean_boss_entity.hp if ctrl.ocean_boss_entity != null else -1.0
+	_check(ctrl.ocean_boss_defeated, "S3.abyssal_leviathan_defeated", "phase=%s pick=%s hp=%.1f boss_hp=%.1f dna=%.1f" % [ctrl.phase, ctrl.pending_pick_id, ctrl.player.hp, b_hp_dbg, ctrl.dna])
 	_check(ctrl.ocean_tier == 4, "S3.ocean_tier_4_after_leviathan", "tier=%d" % ctrl.ocean_tier)
 	_check(ctrl.landfall_ready, "S3.landfall_ready_after_leviathan")
 	_check(bool(gm.get_hud_snapshot().get("landfall_ready", false)), "S3.hud_landfall_ready_true")

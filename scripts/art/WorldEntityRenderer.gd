@@ -4,6 +4,21 @@ extends Node2D
 ## Renders all stage-specific world entities, projectiles, Stage 2 Civilization Obelisk,
 ## Stage 4 Alien Worlds, the 2-phase Void Dreadnought Boss, and navigation guide arrows.
 
+const TEX_ECO_KIN: Texture2D = preload("res://assets/ocean_v3/eco_kin_friendly.png")
+const TEX_ECO_RIVAL_DART: Texture2D = preload("res://assets/ocean_v3/eco_rival_dart.png")
+const TEX_ECO_RIVAL_VENOM: Texture2D = preload("res://assets/ocean_v3/eco_rival_venom.png")
+const TEX_ECO_PREDATOR: Texture2D = preload("res://assets/ocean_v3/eco_predator_crimson.png")
+const TEX_ECO_JELLY: Texture2D = preload("res://assets/ocean_v3/eco_jelly_violet.png")
+const TEX_ECO_LEVIATHAN: Texture2D = preload("res://assets/ocean_v3/eco_leviathan_boss.png")
+
+const TEX_FOOD_PEARL: Texture2D = preload("res://assets/ocean_v3/food_pearl_spore.png")
+const TEX_FOOD_SPIRAL: Texture2D = preload("res://assets/ocean_v3/food_spiral_algae.png")
+const TEX_FOOD_STAR: Texture2D = preload("res://assets/ocean_v3/food_star_diatom.png")
+const TEX_FOOD_AMBER: Texture2D = preload("res://assets/ocean_v3/food_amber_rods.png")
+const TEX_FOOD_CORAL: Texture2D = preload("res://assets/ocean_v3/food_coral_bud.png")
+const TEX_FOOD_PRISM: Texture2D = preload("res://assets/ocean_v3/food_prism_crystal.png")
+const TEX_FOOD_MEAT: Texture2D = preload("res://assets/ocean_v3/food_meat_chunk.png")
+
 var _state: Dictionary = {}
 
 
@@ -238,6 +253,16 @@ func _draw_entity(ent: Dictionary, anim_t: float) -> void:
 		"ocean_kin":
 			_draw_ocean_kin(ent, anim_t)
 			_draw_stage1_threat_badge(pos, radius, int(ent.get("tier", maxi(1, player_tier))), player_tier, false, true)
+		"rival_dart":
+			var rd_tier: int = int(ent.get("tier", 1))
+			var rd_danger: bool = bool(ent.get("dangerous", false)) or rd_tier > player_tier
+			_draw_rival_dart(pos, rot, radius, hp_ratio, anim_t, hit_flash, rd_danger)
+			_draw_stage1_threat_badge(pos, radius, rd_tier, player_tier, rd_danger)
+		"rival_venom":
+			var rv_tier: int = int(ent.get("tier", 2))
+			var rv_danger: bool = bool(ent.get("dangerous", false)) or rv_tier > player_tier
+			_draw_rival_venom(pos, rot, radius, hp_ratio, anim_t, hit_flash, rv_danger)
+			_draw_stage1_threat_badge(pos, radius, rv_tier, player_tier, rv_danger)
 		"abyssal_leviathan", "ocean_boss":
 			_draw_abyssal_leviathan_boss(ent, anim_t)
 		"part_orb":
@@ -469,316 +494,208 @@ func _draw_poison_cloud(pos: Vector2, r: float, hp_ratio: float, anim_t: float) 
 
 
 # ==============================================================================
-# STAGE 1: 6 FRAMELESS FLOATING NUTRIENTS + CRIMSON MEAT CHUNK
+# STAGE 1: HAND-PAINTED RGBA SPRITE HELPER & FLOATING NUTRIENTS / MEAT
 # ==============================================================================
 
-func _draw_nutrient_green(pos: Vector2, r: float, anim_t: float) -> void:
-	# EoS2-signature neon lime-green scalloped spiky circular orb with glowing core (NO background circle!)
-	var pulse: float = 1.0 + sin(anim_t * 4.8 + pos.x * 0.08) * 0.09
-	var rot: float = anim_t * 0.9 + pos.y * 0.05
-	var p: Vector2 = pos + Vector2(0.0, sin(anim_t * 3.1 + pos.x * 0.09) * 1.8)
-	var rr: float = maxf(6.5, r) * pulse
+func _draw_sprite(
+	tex: Texture2D,
+	pos: Vector2,
+	rot: float,
+	target_len: float,
+	tint: Color = Color.WHITE,
+	sx: float = 1.0,
+	sy: float = 1.0,
+	upright_flip: bool = true
+) -> void:
+	if tex == null:
+		return
+	var sz: Vector2 = tex.get_size()
+	var max_dim: float = maxf(sz.x, sz.y)
+	if max_dim < 1.0:
+		return
+	var scale_f: float = target_len / max_dim
+	var final_sy: float = sy
+	if upright_flip and cos(rot) < -0.05:
+		final_sy = -final_sy
+	draw_set_transform(pos, rot, Vector2(scale_f * sx, scale_f * final_sy))
+	draw_texture(tex, -sz * 0.5, tint)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-	var outer_pts := PackedVector2Array()
-	var spikes: int = 12
-	for i in range(spikes * 2):
-		var a: float = rot + TAU * float(i) / float(spikes * 2)
-		var sr: float = rr * (1.28 if (i % 2 == 0) else 0.76)
-		outer_pts.append(p + Vector2(cos(a), sin(a)) * sr)
-	var clean_pts: PackedVector2Array = SupercellDraw.clean_polygon(outer_pts)
-	if clean_pts.size() >= 3:
-		draw_colored_polygon(clean_pts, Color(0.32, 0.98, 0.36, 0.88))
-		var closed := PackedVector2Array(clean_pts)
-		closed.append(clean_pts[0])
-		draw_polyline(closed, Color(0.76, 1.0, 0.58, 0.92), 1.3, true)
-	draw_circle(p, rr * 0.46, Color(0.90, 1.0, 0.76, 0.95))
+
+func _draw_nutrient_green(pos: Vector2, r: float, anim_t: float) -> void:
+	var rr: float = maxf(6.5, r)
+	var bob: float = sin(anim_t * 3.1 + pos.x * 0.09) * 2.0
+	var p: Vector2 = pos + Vector2(0.0, bob)
+	var breathe: float = 1.0 + sin(anim_t * 4.4 + pos.x * 0.07) * 0.07
+	var rot: float = anim_t * 0.55 + pos.y * 0.05
+	draw_circle(p, rr * 1.18 * breathe, Color(0.42, 0.98, 0.56, 0.14))
+	_draw_sprite(TEX_FOOD_PEARL, p, rot, rr * 2.65, Color.WHITE, breathe, breathe, false)
 
 
 func _draw_nutrient_spiral(pos: Vector2, r: float, anim_t: float) -> void:
-	# Undulating translucent emerald spiral ribbon algae
 	var rr: float = maxf(7.5, r)
-	var rot: float = anim_t * 1.15 + pos.x * 0.04
-	var pts := PackedVector2Array()
-	var segs: int = 18
-	for i in range(segs + 1):
-		var t: float = float(i) / float(segs)
-		var a: float = rot + t * TAU * 1.85
-		var rad: float = rr * lerpf(0.18, 1.24, t) + sin(anim_t * 4.5 + t * 6.0) * 1.1
-		pts.append(pos + Vector2(cos(a), sin(a)) * rad)
-	draw_polyline(pts, Color(0.16, 0.92, 0.62, 0.32), 6.2, true)
-	draw_polyline(pts, Color(0.28, 0.96, 0.68, 0.90), 3.0, true)
-	draw_polyline(pts, Color(0.84, 1.0, 0.92, 0.85), 1.1, true)
-	draw_circle(pts[pts.size() - 1], 2.4, Color("#A7F3D0"))
+	var bob: float = sin(anim_t * 2.9 + pos.y * 0.08) * 2.0
+	var p: Vector2 = pos + Vector2(0.0, bob)
+	var breathe: float = 1.0 + sin(anim_t * 4.1 + pos.x * 0.06) * 0.06
+	var rot: float = anim_t * 0.95 + pos.x * 0.04
+	draw_circle(p, rr * 1.15 * breathe, Color(0.24, 0.94, 0.68, 0.14))
+	_draw_sprite(TEX_FOOD_SPIRAL, p, rot, rr * 2.75, Color.WHITE, breathe, breathe, false)
 
 
 func _draw_nutrient_star(pos: Vector2, r: float, anim_t: float) -> void:
-	# Delicate glowing 6-point crystalline star diatom with pale golden core
 	var rr: float = maxf(7.0, r)
-	var pulse: float = 1.0 + sin(anim_t * 4.4 + pos.y * 0.07) * 0.08
-	var rot: float = anim_t * 0.65 + pos.x * 0.03
-	var pts := PackedVector2Array()
-	for i in range(12):
-		var a: float = rot + TAU * float(i) / 12.0
-		var sr: float = rr * (1.32 if (i % 2 == 0) else 0.48) * pulse
-		pts.append(pos + Vector2(cos(a), sin(a)) * sr)
-	var clean_pts: PackedVector2Array = SupercellDraw.clean_polygon(pts)
-	if clean_pts.size() >= 3:
-		draw_colored_polygon(clean_pts, Color(0.76, 0.98, 0.96, 0.72))
-		var closed := PackedVector2Array(clean_pts)
-		closed.append(clean_pts[0])
-		draw_polyline(closed, Color(0.95, 1.0, 0.98, 0.95), 1.4, true)
-	draw_circle(pos, rr * 0.36 * pulse, Color(1.0, 0.94, 0.62, 0.95))
-	draw_circle(pos, rr * 0.16 * pulse, Color(1.0, 1.0, 0.94, 1.0))
+	var bob: float = sin(anim_t * 3.2 + pos.x * 0.05) * 1.8
+	var p: Vector2 = pos + Vector2(0.0, bob)
+	var breathe: float = 1.0 + sin(anim_t * 4.8 + pos.y * 0.07) * 0.07
+	var rot: float = anim_t * 0.60 + pos.x * 0.03
+	draw_circle(p, rr * 1.20 * breathe, Color(0.98, 0.96, 0.64, 0.15))
+	_draw_sprite(TEX_FOOD_STAR, p, rot, rr * 2.80, Color.WHITE, breathe, breathe, false)
 
 
 func _draw_nutrient_gold(pos: Vector2, r: float, anim_t: float) -> void:
-	# Warm glowing golden rod-shaped bacterial cluster (3-4 curved capsules orbiting softly)
 	var rr: float = maxf(7.0, r)
-	var count: int = 4
-	for i in range(count):
-		var fi: float = float(i)
-		var ang: float = anim_t * (1.05 + 0.15 * float(i % 2)) + fi * TAU / float(count) + pos.x * 0.03
-		var dist: float = rr * (0.48 + 0.14 * sin(anim_t * 3.5 + fi * 1.9))
-		var cp: Vector2 = pos + Vector2(cos(ang), sin(ang)) * dist
-		var rod_rot: float = ang + PI * 0.5 + sin(anim_t * 3.2 + fi) * 0.28
-		var dir := Vector2(cos(rod_rot), sin(rod_rot))
-		var p0: Vector2 = cp - dir * (rr * 0.42)
-		var p1: Vector2 = cp + dir * (rr * 0.42)
-		draw_line(p0, p1, Color(1.0, 0.78, 0.18, 0.35), 7.0, true)
-		draw_line(p0, p1, Color(1.0, 0.85, 0.28, 0.94), 4.0, true)
-		draw_circle(p0, 2.0, Color("#FEF08A"))
-		draw_circle(p1, 2.0, Color("#FEF08A"))
-		draw_line(p0.lerp(p1, 0.2), p0.lerp(p1, 0.8), Color(1.0, 0.98, 0.82, 0.85), 1.2, true)
+	var bob: float = sin(anim_t * 3.4 + pos.y * 0.09) * 2.0
+	var p: Vector2 = pos + Vector2(0.0, bob)
+	var breathe: float = 1.0 + sin(anim_t * 4.5 + pos.x * 0.08) * 0.07
+	var rot: float = anim_t * 0.42 + pos.x * 0.04 + sin(anim_t * 2.2 + pos.y * 0.05) * 0.14
+	draw_circle(p, rr * 1.18 * breathe, Color(1.0, 0.84, 0.30, 0.16))
+	_draw_sprite(TEX_FOOD_AMBER, p, rot, rr * 2.70, Color.WHITE, breathe, breathe, false)
 
 
 func _draw_nutrient_coral(pos: Vector2, r: float, anim_t: float) -> void:
-	# Branching translucent teal-mint coral bud sprig with glowing tips
 	var rr: float = maxf(7.5, r)
-	var base_rot: float = anim_t * 0.55 + pos.y * 0.04
-	var branches: Array[float] = [0.0, 2.094, 4.188]
-	for b_i in range(branches.size()):
-		var ba: float = base_rot + branches[b_i] + sin(anim_t * 2.8 + float(b_i)) * 0.14
-		var bdir := Vector2(cos(ba), sin(ba))
-		var perp := Vector2(-bdir.y, bdir.x)
-		var tip: Vector2 = pos + bdir * (rr * 1.18)
-		var sub_l: Vector2 = pos + bdir * (rr * 0.62) + perp * (rr * 0.48)
-		var sub_r: Vector2 = pos + bdir * (rr * 0.66) - perp * (rr * 0.44)
-		draw_line(pos, tip, Color(0.24, 0.94, 0.82, 0.82), 3.0, true)
-		draw_line(pos + bdir * (rr * 0.44), sub_l, Color(0.32, 0.96, 0.86, 0.78), 2.1, true)
-		draw_line(pos + bdir * (rr * 0.48), sub_r, Color(0.32, 0.96, 0.86, 0.78), 2.1, true)
-		draw_circle(tip, 2.9, Color(0.82, 1.0, 0.95, 0.95))
-		draw_circle(sub_l, 2.1, Color(1.0, 0.76, 0.84, 0.90))
-		draw_circle(sub_r, 2.1, Color(0.68, 0.98, 1.0, 0.90))
-	draw_circle(pos, 3.0, Color(0.90, 1.0, 0.98, 0.92))
+	var bob: float = sin(anim_t * 2.8 + pos.x * 0.07) * 2.1
+	var p: Vector2 = pos + Vector2(0.0, bob)
+	var breathe: float = 1.0 + sin(anim_t * 3.8 + pos.y * 0.06) * 0.06
+	var rot: float = sin(anim_t * 1.8 + pos.y * 0.04) * 0.22 + pos.x * 0.02
+	draw_circle(p, rr * 1.16 * breathe, Color(1.0, 0.66, 0.78, 0.14))
+	_draw_sprite(TEX_FOOD_CORAL, p, rot, rr * 2.85, Color.WHITE, breathe, breathe, false)
 
 
 func _draw_nutrient_crystal(pos: Vector2, r: float, anim_t: float) -> void:
-	# Iridescent violet-cyan faceted mineral micro-crystal with sparkle glint
 	var rr: float = maxf(7.0, r)
-	var rot: float = anim_t * 0.75 + pos.x * 0.05
-	var fwd := Vector2(cos(rot), sin(rot))
-	var perp := Vector2(-fwd.y, fwd.x)
-	var gem := PackedVector2Array([
-		pos + fwd * (rr * 1.28),
-		pos + fwd * (rr * 0.20) + perp * (rr * 0.72),
-		pos - fwd * (rr * 1.12),
-		pos + fwd * (rr * 0.14) - perp * (rr * 0.72),
-	])
-	draw_colored_polygon(gem, Color(0.66, 0.46, 0.98, 0.82))
-	var top_facet := PackedVector2Array([
-		pos + fwd * (rr * 1.28),
-		pos + fwd * (rr * 0.20) + perp * (rr * 0.72),
-		pos + fwd * (rr * 0.08),
-	])
-	draw_colored_polygon(top_facet, Color(0.38, 0.92, 1.0, 0.78))
-	var closed := PackedVector2Array(gem)
-	closed.append(gem[0])
-	draw_polyline(closed, Color(0.90, 0.96, 1.0, 0.92), 1.4, true)
-	var glint: float = 0.55 + 0.45 * sin(anim_t * 6.5 + pos.y)
-	draw_circle(pos + fwd * (rr * 0.42) + perp * (rr * 0.18), 2.4 * glint, Color(1.0, 1.0, 1.0, 0.95))
+	var bob: float = sin(anim_t * 3.0 + pos.y * 0.06) * 1.9
+	var p: Vector2 = pos + Vector2(0.0, bob)
+	var breathe: float = 1.0 + sin(anim_t * 5.2 + pos.x * 0.05) * 0.06
+	var rot: float = anim_t * 0.68 + pos.x * 0.05
+	draw_circle(p, rr * 1.22 * breathe, Color(0.68, 0.56, 1.0, 0.17))
+	_draw_sprite(TEX_FOOD_PRISM, p, rot, rr * 2.65, Color.WHITE, breathe, breathe, false)
 
 
 func _draw_meat_chunk(pos: Vector2, rot: float, r: float, anim_t: float) -> void:
-	# High-contrast deep crimson jagged serrated meat chunk with lighter red striations
 	var rr: float = maxf(8.5, r)
-	var bob: float = sin(anim_t * 3.8 + pos.x * 0.06) * 1.6
+	var bob: float = sin(anim_t * 3.6 + pos.x * 0.06) * 2.0
 	var p: Vector2 = pos + Vector2(0.0, bob)
-	var r_ang: float = rot + sin(anim_t * 1.6 + pos.y * 0.04) * 0.10
-	var pts := PackedVector2Array()
-	var sides: int = 8
-	for i in range(sides):
-		var a: float = r_ang + TAU * float(i) / float(sides)
-		var jr: float = rr * (1.20 if (i % 2 == 0) else 0.78)
-		pts.append(p + Vector2(cos(a), sin(a)) * jr)
-	var clean_pts: PackedVector2Array = SupercellDraw.clean_polygon(pts)
-	if clean_pts.size() >= 3:
-		draw_colored_polygon(clean_pts, Color("#B91C1C"))
-		var closed := PackedVector2Array(clean_pts)
-		closed.append(clean_pts[0])
-		draw_polyline(closed, Color("#FCA5A5"), 1.6, true)
-	var fwd := Vector2(cos(r_ang), sin(r_ang))
-	var perp := Vector2(-fwd.y, fwd.x)
-	draw_line(p - fwd * (rr * 0.62) + perp * (rr * 0.24), p + fwd * (rr * 0.56) + perp * (rr * 0.18), Color("#F87171"), 2.2, true)
-	draw_line(p - fwd * (rr * 0.50) - perp * (rr * 0.26), p + fwd * (rr * 0.44) - perp * (rr * 0.20), Color("#FEE2E2"), 1.6, true)
+	var breathe: float = 1.0 + sin(anim_t * 4.2 + pos.y * 0.08) * 0.06
+	var r_ang: float = rot + sin(anim_t * 1.7 + pos.y * 0.04) * 0.14
+	draw_circle(p, rr * 1.18 * breathe, Color(1.0, 0.56, 0.68, 0.16))
+	_draw_sprite(TEX_FOOD_MEAT, p, r_ang, rr * 2.55, Color.WHITE, breathe, breathe, false)
 
 
 # ==============================================================================
-# STAGE 1: TRANSLUCENT GELATINOUS EoS2 CREATURES (ZERO DARK STICKER BORDERS)
+# STAGE 1: HAND-PAINTED TRANSPARENT RGBA OCEAN CREATURES
 # ==============================================================================
 
 func _draw_plankton_diatom(pos: Vector2, r: float, anim_t: float) -> void:
-	var rot: float = anim_t * 0.48 + pos.x * 0.03
 	var rr: float = maxf(6.5, r)
-	var pulse: float = 1.0 + sin(anim_t * 3.8 + pos.y * 0.05) * 0.06
-	var fwd := Vector2(cos(rot), sin(rot))
-	var perp := Vector2(-fwd.y, fwd.x)
-	# Translucent geometric diatom capsule
-	_draw_gel_ellipse(pos, rr * 1.18 * pulse, rr * 0.62 * pulse, rot, Color(0.32, 0.92, 0.82, 0.54), Color(0.76, 1.0, 0.96, 0.86), 1.4, 16)
-	# Internal golden chloroplasts
-	draw_circle(pos + fwd * (rr * 0.34), rr * 0.22, Color(0.96, 0.94, 0.48, 0.88))
-	draw_circle(pos - fwd * (rr * 0.34), rr * 0.20, Color(0.56, 1.0, 0.72, 0.85))
-	draw_line(pos - perp * (rr * 0.52), pos + perp * (rr * 0.52), Color(0.86, 1.0, 0.98, 0.45), 1.0, true)
+	var bob: float = sin(anim_t * 2.6 + pos.x * 0.05) * 1.6
+	var p: Vector2 = pos + Vector2(0.0, bob)
+	var breathe: float = 1.0 + sin(anim_t * 3.8 + pos.y * 0.05) * 0.06
+	var rot: float = anim_t * 0.48 + pos.x * 0.03
+	draw_circle(p, rr * 1.08 * breathe, Color(0.45, 0.98, 0.90, 0.12))
+	_draw_sprite(TEX_FOOD_STAR, p, rot, rr * 2.60, Color(0.84, 1.0, 0.94, 0.96), breathe, breathe, false)
 
 
 func _draw_microbe_small(pos: Vector2, rot: float, r: float, anim_t: float, hit_flash: float) -> void:
 	var rr: float = maxf(8.0, r)
-	var fwd := Vector2(cos(rot), sin(rot))
-	var right := Vector2(-fwd.y, fwd.x)
-	var wag: float = sin(anim_t * 11.0 + pos.x * 0.09)
-
-	# Undulating translucent flagellum tail
-	var tail_pts := PackedVector2Array()
-	for i in range(6):
-		var t: float = float(i) / 5.0
-		var sway: float = sin(anim_t * 13.0 - t * 4.2 + pos.y * 0.06) * rr * 0.36 * t
-		tail_pts.append(pos - fwd * (rr * (0.78 + t * 1.18)) + right * sway)
-	draw_polyline(tail_pts, Color(0.52, 0.98, 0.92, 0.70), 2.1, true)
-
-	# Tiny side cilia fins
-	for sd in [-1.0, 1.0]:
-		var f_base: Vector2 = pos + fwd * (rr * 0.12) + right * (sd * rr * 0.62)
-		var f_tip: Vector2 = pos - fwd * (rr * (0.28 - wag * 0.10)) + right * (sd * rr * 1.08)
-		draw_line(f_base, f_tip, Color(0.68, 1.0, 0.96, 0.72), 2.2, true)
-
-	# Translucent gelatinous two-segment body
-	var body_fill: Color = Color(1.0, 1.0, 1.0, 0.92) if hit_flash > 0.02 else Color(0.32, 0.90, 0.88, 0.72)
-	var rim_col: Color = Color(0.84, 1.0, 1.0, 0.90)
-	_draw_gel_ellipse(pos - fwd * (rr * 0.42), rr * 0.56, rr * 0.46, rot, Color(body_fill.r * 0.88, body_fill.g, body_fill.b, 0.62), rim_col, 1.2, 14)
-	_draw_gel_ellipse(pos + fwd * (rr * 0.12), rr * 0.96, rr * 0.74, rot, body_fill, rim_col, 1.6, 18)
-
-	# Inner nucleus & bioluminescent spots
-	if hit_flash <= 0.02:
-		draw_circle(pos - fwd * (rr * 0.14), rr * 0.28, Color(0.14, 0.62, 0.72, 0.58))
-		draw_circle(pos - fwd * (rr * 0.02) + right * (rr * 0.28), rr * 0.11, Color(0.82, 1.0, 0.92, 0.65))
-		draw_circle(pos - fwd * (rr * 0.24) - right * (rr * 0.24), rr * 0.09, Color(0.82, 1.0, 0.92, 0.55))
-
-	# Expressive glossy eyes
-	for sd in [-1.0, 1.0]:
-		var eye_p: Vector2 = pos + fwd * (rr * 0.56) + right * (sd * rr * 0.34)
-		_draw_gel_eye(eye_p, rr * 0.24, fwd, Color("#0EA5E9"))
+	var wiggle: float = sin(anim_t * 13.5 + pos.x * 0.09)
+	var sx: float = 1.0 + wiggle * 0.07
+	var sy: float = 1.0 - wiggle * 0.06
+	var sway_rot: float = rot + sin(anim_t * 11.0 + pos.y * 0.07) * 0.09
+	var tint: Color = Color(1.0, 1.0, 1.0, 1.0) if hit_flash > 0.02 else Color(0.82, 1.0, 0.88, 1.0)
+	SupercellDraw.draw_shadow_ellipse(self, pos + Vector2(0.0, rr * 0.62), rr * 0.78, rr * 0.30, 0.15)
+	_draw_sprite(TEX_ECO_KIN, pos, sway_rot, rr * 3.0, tint, sx, sy, true)
+	if hit_flash > 0.02:
+		draw_circle(pos, rr * 0.85, Color(1.0, 1.0, 1.0, clampf(hit_flash * 0.65, 0.0, 0.65)))
 
 
 func _draw_sting_jelly(pos: Vector2, r: float, hp_ratio: float, anim_t: float, hit_flash: float) -> void:
 	var rr: float = maxf(11.0, r)
-	var pulse: float = sin(anim_t * 4.4 + pos.x * 0.05)
-	var bell_pos: Vector2 = pos + Vector2(sin(anim_t * 1.8 + pos.y * 0.03) * 2.5, -pulse * 2.6)
-	var rx: float = rr * (1.06 + pulse * 0.08)
-	var ry: float = rr * (0.90 - pulse * 0.06)
+	var pulse: float = sin(anim_t * 3.8 + pos.x * 0.05)
+	var bell_pos: Vector2 = pos + Vector2(sin(anim_t * 1.9 + pos.y * 0.04) * 2.8, -pulse * 3.0)
+	var sx: float = 1.0 + pulse * 0.08
+	var sy: float = 1.0 - pulse * 0.07
+	var sway_rot: float = sin(anim_t * 1.7 + pos.x * 0.03) * 0.12
+	var tint: Color = Color(1.35, 1.35, 1.35, 1.0) if hit_flash > 0.02 else Color.WHITE
 
-	# Soft bioluminescent aura
-	draw_circle(bell_pos, rr * 1.38, Color(0.96, 0.52, 0.84, 0.14))
-
-	# Undulating translucent stinging ribbon tentacles with glowing nematocyst beads
-	for t_i in range(5):
-		var frac: float = lerpf(-0.68, 0.68, float(t_i) / 4.0)
-		var t_pts := PackedVector2Array()
-		for s in range(6):
-			var st: float = float(s) / 5.0
-			var tx: float = frac * rx + sin(anim_t * 5.2 + float(t_i) * 1.1 + st * 3.8) * (4.5 + st * 4.0)
-			var ty: float = ry * 0.45 + st * rr * (1.42 + (0.28 if t_i == 2 else 0.0))
-			t_pts.append(bell_pos + Vector2(tx, ty))
-		var t_col := Color(0.98, 0.64, 0.88, 0.58)
-		draw_polyline(t_pts, t_col, 2.2, true)
-		var tip: Vector2 = t_pts[t_pts.size() - 1]
-		draw_circle(tip, 2.2, Color(0.98, 0.90, 1.0, 0.88))
-
-	# Translucent gelatinous bell
-	var fill: Color = Color(1.0, 1.0, 1.0, 0.90) if hit_flash > 0.02 else Color(0.92, 0.48, 0.80, 0.64)
-	var rim: Color = Color(1.0, 0.82, 0.96, 0.92)
-	_draw_gel_ellipse(bell_pos, rx, ry, 0.0, fill, rim, 1.8, 22)
-
-	# Internal radial bioluminescent crown & spots
-	if hit_flash <= 0.02:
-		draw_circle(bell_pos + Vector2(0.0, -ry * 0.16), rr * 0.44, Color(0.68, 0.36, 0.96, 0.48))
-		draw_circle(bell_pos + Vector2(-rx * 0.34, -ry * 0.22), rr * 0.14, Color(1.0, 0.92, 1.0, 0.72))
-		draw_circle(bell_pos + Vector2(rx * 0.30, -ry * 0.12), rr * 0.12, Color(0.76, 0.96, 1.0, 0.72))
-		draw_circle(bell_pos + Vector2(0.0, ry * 0.10), rr * 0.11, Color(1.0, 0.94, 0.78, 0.72))
+	# Soft violet bioluminescent glow halo
+	draw_circle(bell_pos, rr * 1.28, Color(0.82, 0.48, 0.98, 0.14))
+	_draw_sprite(TEX_ECO_JELLY, bell_pos, sway_rot, rr * 3.1, tint, sx, sy, false)
+	if hit_flash > 0.02:
+		draw_circle(bell_pos, rr * 0.9, Color(1.0, 1.0, 1.0, clampf(hit_flash * 0.55, 0.0, 0.55)))
 
 	if hp_ratio < 0.99:
-		SupercellDraw.draw_hp_bar(self, bell_pos + Vector2(0.0, -rr * 1.25 - 8.0), rr * 1.8, 4.5, hp_ratio, ArtPalette.DANGER)
+		SupercellDraw.draw_hp_bar(self, bell_pos + Vector2(0.0, -rr * 1.35 - 8.0), rr * 1.8, 4.5, hp_ratio, ArtPalette.DANGER)
+
+
+func _draw_rival_dart(pos: Vector2, rot: float, r: float, hp_ratio: float, anim_t: float, hit_flash: float, dangerous: bool = false) -> void:
+	var rr: float = maxf(10.0, r)
+	var pulse: float = sin(anim_t * 11.5 + pos.x * 0.08)
+	var sx: float = 1.0 + pulse * 0.07
+	var sy: float = 1.0 - pulse * 0.05
+	var sway_rot: float = rot + sin(anim_t * 9.5 + pos.y * 0.05) * 0.06
+	var tint: Color = Color(1.35, 1.35, 1.35, 1.0) if hit_flash > 0.02 else Color(1.06, 0.96, 0.86, 1.0)
+
+	if dangerous:
+		var warn_a: float = 0.28 + 0.22 * sin(anim_t * 7.4)
+		draw_circle(pos, rr * 1.42, Color(1.0, 0.58, 0.20, 0.12 * warn_a))
+
+	SupercellDraw.draw_shadow_ellipse(self, pos + Vector2(0.0, rr * 0.62), rr * 0.92, rr * 0.34, 0.18)
+	_draw_sprite(TEX_ECO_RIVAL_DART, pos, sway_rot, rr * 3.6, tint, sx, sy, true)
+	if hit_flash > 0.02:
+		draw_circle(pos, rr * 0.85, Color(1.0, 1.0, 1.0, clampf(hit_flash * 0.55, 0.0, 0.55)))
+
+	if hp_ratio < 0.99:
+		SupercellDraw.draw_hp_bar(self, pos + Vector2(0.0, -rr - 12.0), rr * 1.85, 4.8, hp_ratio, Color("#F97316"))
+
+
+func _draw_rival_venom(pos: Vector2, rot: float, r: float, hp_ratio: float, anim_t: float, hit_flash: float, dangerous: bool = false) -> void:
+	var rr: float = maxf(11.0, r)
+	var pulse: float = sin(anim_t * 8.8 + pos.y * 0.07)
+	var sx: float = 1.0 + pulse * 0.06
+	var sy: float = 1.0 - pulse * 0.05
+	var sway_rot: float = rot + sin(anim_t * 7.4 + pos.x * 0.05) * 0.06
+	var tint: Color = Color(1.35, 1.35, 1.35, 1.0) if hit_flash > 0.02 else Color(1.02, 0.96, 1.08, 1.0)
+
+	if dangerous:
+		var warn_a: float = 0.28 + 0.22 * sin(anim_t * 7.0)
+		draw_circle(pos, rr * 1.46, Color(0.76, 0.36, 1.0, 0.13 * warn_a))
+
+	SupercellDraw.draw_shadow_ellipse(self, pos + Vector2(0.0, rr * 0.65), rr * 0.98, rr * 0.36, 0.18)
+	_draw_sprite(TEX_ECO_RIVAL_VENOM, pos, sway_rot, rr * 3.8, tint, sx, sy, true)
+	if hit_flash > 0.02:
+		draw_circle(pos, rr * 0.88, Color(1.0, 1.0, 1.0, clampf(hit_flash * 0.55, 0.0, 0.55)))
+
+	if hp_ratio < 0.99:
+		SupercellDraw.draw_hp_bar(self, pos + Vector2(0.0, -rr - 12.0), rr * 1.9, 5.0, hp_ratio, Color("#A855F7"))
 
 
 func _draw_microbe_predator(pos: Vector2, rot: float, r: float, hp_ratio: float, anim_t: float, hit_flash: float, dangerous: bool = false) -> void:
 	var rr: float = maxf(11.0, r)
-	var fwd := Vector2(cos(rot), sin(rot))
-	var right := Vector2(-fwd.y, fwd.x)
-	var sq: float = sin(anim_t * 8.4 + pos.x * 0.06)
+	var pulse: float = sin(anim_t * 8.4 + pos.x * 0.06)
+	var sx: float = 1.0 + pulse * 0.06
+	var sy: float = 1.0 - pulse * 0.05
+	var sway_rot: float = rot + sin(anim_t * 6.8 + pos.y * 0.05) * 0.05
+	var tint: Color = Color(1.35, 1.35, 1.35, 1.0) if hit_flash > 0.02 else Color.WHITE
 
 	if dangerous:
 		var warn_a: float = 0.28 + 0.22 * sin(anim_t * 7.2)
-		draw_circle(pos, rr * 1.44, Color(1.0, 0.28, 0.36, 0.10 * warn_a))
+		draw_circle(pos, rr * 1.44, Color(1.0, 0.28, 0.36, 0.11 * warn_a))
 
-	# Soft underwater drop shadow
 	SupercellDraw.draw_shadow_ellipse(self, pos + Vector2(0.0, rr * 0.65), rr * 0.96, rr * 0.38, 0.18)
-
-	# Segmented undulating translucent tail
-	var tail_prev: Vector2 = pos - fwd * (rr * 0.68)
-	for s in range(1, 4):
-		var st: float = float(s) / 3.0
-		var sway: float = sin(anim_t * 10.5 - st * 3.6 + pos.y * 0.05) * rr * 0.36 * st
-		var tp: Vector2 = pos - fwd * (rr * (0.68 + st * 1.05)) + right * sway
-		var tr: float = rr * lerpf(0.46, 0.18, st)
-		_draw_gel_ellipse(tp, tr * 1.2, tr * 0.85, rot, Color(0.92, 0.26, 0.36, 0.68), Color(1.0, 0.72, 0.74, 0.76), 1.2, 12)
-		tail_prev = tp
-	draw_line(tail_prev, tail_prev - fwd * (rr * 0.55) + right * (sq * rr * 0.35), Color(1.0, 0.66, 0.68, 0.76), 2.4, true)
-
-	# Sweeping translucent lateral predator fins
-	for sd in [-1.0, 1.0]:
-		var fin := PackedVector2Array([
-			pos + fwd * (rr * 0.24) + right * (sd * rr * 0.58),
-			pos - fwd * (rr * 0.36) + right * (sd * rr * 1.26),
-			pos - fwd * (rr * 0.56) + right * (sd * rr * 0.58),
-		])
-		draw_colored_polygon(fin, Color(0.98, 0.38, 0.44, 0.56))
-		draw_polyline(fin, Color(1.0, 0.80, 0.80, 0.72), 1.2, true)
-
-	# Serrated translucent forward jaws / mandibles
-	for sd in [-1.0, 1.0]:
-		var jaw_open: float = 0.08 + 0.08 * sin(anim_t * 6.5 + pos.x * 0.05)
-		var j_base: Vector2 = pos + fwd * (rr * 0.72) + right * (sd * rr * 0.32)
-		var j_mid: Vector2 = pos + fwd * (rr * 1.26) + right * (sd * rr * (0.44 + jaw_open))
-		var j_tip: Vector2 = pos + fwd * (rr * 1.44) + right * (sd * rr * (0.14 + jaw_open * 0.4))
-		var jaw := PackedVector2Array([j_base, j_mid, j_tip, j_base + fwd * (rr * 0.26) - right * (sd * rr * 0.06)])
-		draw_colored_polygon(jaw, Color(1.0, 0.88, 0.82, 0.86))
-		draw_polyline(PackedVector2Array([j_base, j_mid, j_tip]), Color(0.72, 0.14, 0.24, 0.75), 1.4, true)
-
-	# Main sleek gelatinous crimson-coral body
-	var body_fill: Color = Color(1.0, 1.0, 1.0, 0.94) if hit_flash > 0.02 else Color(0.94, 0.24, 0.36, 0.78)
-	var rim: Color = Color(1.0, 0.76, 0.74, 0.92)
-	_draw_gel_ellipse(pos, rr * 1.08, rr * 0.76, rot, body_fill, rim, 1.7, 20)
-
-	# Dorsal ridge & organic predator stripes
-	if hit_flash <= 0.02:
-		for st_i in range(3):
-			var off: float = lerpf(-0.42, 0.18, float(st_i) / 2.0)
-			var sp_c: Vector2 = pos + fwd * (rr * off)
-			draw_line(sp_c - right * (rr * 0.46), sp_c + right * (rr * 0.46), Color(0.68, 0.10, 0.24, 0.42), 3.0, true)
-		draw_circle(pos - fwd * (rr * 0.20), rr * 0.24, Color(1.0, 0.72, 0.56, 0.52))
-
-	# Fierce glossy eyes
-	for sd in [-1.0, 1.0]:
-		var ep: Vector2 = pos + fwd * (rr * 0.54) + right * (sd * rr * 0.38)
-		_draw_gel_eye(ep, rr * 0.23, fwd, Color("#F59E0B"), true)
+	_draw_sprite(TEX_ECO_PREDATOR, pos, sway_rot, rr * 3.8, tint, sx, sy, true)
+	if hit_flash > 0.02:
+		draw_circle(pos, rr * 0.9, Color(1.0, 1.0, 1.0, clampf(hit_flash * 0.55, 0.0, 0.55)))
 
 	if hp_ratio < 0.99:
 		SupercellDraw.draw_hp_bar(self, pos + Vector2(0.0, -rr - 12.0), rr * 1.9, 5.0, hp_ratio, ArtPalette.DANGER)
@@ -786,59 +703,20 @@ func _draw_microbe_predator(pos: Vector2, rot: float, r: float, hp_ratio: float,
 
 func _draw_reef_stalker(pos: Vector2, rot: float, r: float, hp_ratio: float, anim_t: float, hit_flash: float, dangerous: bool) -> void:
 	var rr: float = maxf(15.0, r)
-	var fwd := Vector2(cos(rot), sin(rot))
-	var right := Vector2(-fwd.y, fwd.x)
+	var pulse: float = sin(anim_t * 6.8 + pos.x * 0.05)
+	var sx: float = 1.0 + pulse * 0.055
+	var sy: float = 1.0 - pulse * 0.045
+	var sway_rot: float = rot + sin(anim_t * 5.6 + pos.y * 0.04) * 0.045
+	var tint: Color = Color(1.35, 1.30, 1.25, 1.0) if hit_flash > 0.02 else Color(1.0, 0.84, 0.72, 1.0)
 
 	if dangerous:
 		var warn_a: float = 0.34 + 0.24 * sin(anim_t * 6.8)
-		draw_circle(pos, rr * 1.48, Color(1.0, 0.36, 0.28, 0.11 * warn_a))
+		draw_circle(pos, rr * 1.48, Color(1.0, 0.36, 0.28, 0.12 * warn_a))
 
 	SupercellDraw.draw_shadow_ellipse(self, pos + Vector2(0.0, rr * 0.72), rr * 1.18, rr * 0.42, 0.22)
-
-	# Armored multi-segment tail sweeping behind
-	for s in range(1, 5):
-		var st: float = float(s) / 4.0
-		var sway: float = sin(anim_t * 7.8 - st * 3.8 + pos.y * 0.04) * rr * 0.38 * st
-		var tp: Vector2 = pos - fwd * (rr * (0.72 + st * 1.24)) + right * sway
-		var tr: float = rr * lerpf(0.54, 0.18, st)
-		_draw_gel_ellipse(tp, tr * 1.15, tr * 0.92, rot, Color(0.84, 0.30, 0.26, 0.78), Color(1.0, 0.78, 0.62, 0.80), 1.4, 14)
-
-	# Spiky translucent pectoral fins
-	for sd in [-1.0, 1.0]:
-		var fin := PackedVector2Array([
-			pos + fwd * (rr * 0.36) + right * (sd * rr * 0.68),
-			pos - fwd * (rr * 0.14) + right * (sd * rr * 1.48),
-			pos - fwd * (rr * 0.62) + right * (sd * rr * 1.06),
-			pos - fwd * (rr * 0.66) + right * (sd * rr * 0.56),
-		])
-		draw_colored_polygon(fin, Color(0.96, 0.44, 0.30, 0.58))
-		draw_polyline(fin, Color(1.0, 0.84, 0.68, 0.82), 1.5, true)
-
-	# Twin heavy hooked pincers
-	for sd in [-1.0, 1.0]:
-		var snap: float = 0.06 + 0.08 * sin(anim_t * 5.8)
-		var p_base: Vector2 = pos + fwd * (rr * 0.74) + right * (sd * rr * 0.46)
-		var p_out: Vector2 = pos + fwd * (rr * 1.24) + right * (sd * rr * (0.78 + snap))
-		var p_tip: Vector2 = pos + fwd * (rr * 1.58) + right * (sd * rr * (0.28 + snap * 0.5))
-		var pincer := PackedVector2Array([p_base, p_out, p_tip, p_base + fwd * (rr * 0.30)])
-		draw_colored_polygon(pincer, Color(1.0, 0.82, 0.66, 0.90))
-		draw_polyline(PackedVector2Array([p_base, p_out, p_tip]), Color(0.54, 0.14, 0.12, 0.76), 1.6, true)
-
-	# Layered translucent carapace body
-	var body_fill: Color = Color(1.0, 1.0, 1.0, 0.94) if hit_flash > 0.02 else Color(0.92, 0.34, 0.24, 0.80)
-	var rim: Color = Color(1.0, 0.82, 0.64, 0.92)
-	_draw_gel_ellipse(pos, rr * 1.18, rr * 0.88, rot, body_fill, rim, 2.0, 22)
-	if hit_flash <= 0.02:
-		_draw_gel_ellipse(pos - fwd * (rr * 0.10), rr * 0.76, rr * 0.58, rot, Color(1.0, 0.54, 0.34, 0.56), Color(1.0, 0.90, 0.74, 0.65), 1.2, 16)
-		# Bioluminescent dorsal studs
-		for d_i in range(3):
-			var dp: Vector2 = pos + fwd * (rr * lerpf(-0.46, 0.20, float(d_i) / 2.0))
-			draw_circle(dp, rr * 0.10, Color(1.0, 0.94, 0.64, 0.85))
-
-	# Stalker eyes
-	for sd in [-1.0, 1.0]:
-		var ep: Vector2 = pos + fwd * (rr * 0.62) + right * (sd * rr * 0.44)
-		_draw_gel_eye(ep, rr * 0.22, fwd, Color("#FDE047"), true)
+	_draw_sprite(TEX_ECO_PREDATOR, pos, sway_rot, rr * 4.1, tint, sx, sy, true)
+	if hit_flash > 0.02:
+		draw_circle(pos, rr * 0.95, Color(1.0, 1.0, 1.0, clampf(hit_flash * 0.55, 0.0, 0.55)))
 
 	if hp_ratio < 0.99 or dangerous:
 		SupercellDraw.draw_hp_bar(self, pos + Vector2(0.0, -rr - 14.0), rr * 2.0, 5.2, hp_ratio, ArtPalette.DANGER)
@@ -851,8 +729,6 @@ func _draw_ocean_kin(ent: Dictionary, anim_t: float) -> void:
 	var kin_state: String = String(ent.get("kin_state", ent.get("state", "available")))
 	var k_name: String = String(ent.get("name", ""))
 	var soft_out: Color = ArtPalette.SOFT_OUTLINE_OCEAN
-	var fwd := Vector2(cos(rot), sin(rot))
-	var right := Vector2(-fwd.y, fwd.x)
 
 	# Subtle single sonar halo when available so friendly kin stand out without clutter
 	if kin_state == "available":
@@ -861,36 +737,12 @@ func _draw_ocean_kin(ent: Dictionary, anim_t: float) -> void:
 		draw_arc(pos, sr, 0.0, TAU, 28, Color(0.36, 0.94, 1.0, (1.0 - sp) * 0.42), 1.8, true)
 	draw_circle(pos, r * 1.24, Color(0.38, 0.94, 1.0, 0.14))
 
-	# Gentle fluttering ribbon tail & pectoral fins
-	var tail_sway: float = sin(anim_t * 7.2 + pos.x * 0.05) * r * 0.30
-	var tail_pts := PackedVector2Array([
-		pos - fwd * (r * 0.68),
-		pos - fwd * (r * 1.18) + right * (tail_sway * 0.5),
-		pos - fwd * (r * 1.56) + right * tail_sway,
-	])
-	draw_polyline(tail_pts, Color(0.56, 0.98, 1.0, 0.72), 4.2, true)
-	for sd in [-1.0, 1.0]:
-		var flap: float = sin(anim_t * 8.0 + sd * 0.5) * r * 0.18
-		var f_pts := PackedVector2Array([
-			pos + fwd * (r * 0.18) + right * (sd * r * 0.66),
-			pos - fwd * (r * 0.24 - flap) + right * (sd * r * 1.18),
-			pos - fwd * (r * 0.44) + right * (sd * r * 0.58),
-		])
-		draw_colored_polygon(f_pts, Color(0.58, 0.98, 0.92, 0.58))
-		draw_polyline(f_pts, Color(0.86, 1.0, 1.0, 0.85), 1.2, true)
-
-	# Rounded cute translucent sky-blue/mint friendly body
-	_draw_gel_ellipse(pos, r * 1.06, r * 0.88, rot, Color(0.36, 0.88, 0.98, 0.78), Color(0.86, 1.0, 1.0, 0.95), 1.9, 22)
-	# Friendly cheek blushes & bioluminescent mint spots
-	for sd in [-1.0, 1.0]:
-		draw_circle(pos + fwd * (r * 0.24) + right * (sd * r * 0.52), r * 0.13, Color(1.0, 0.62, 0.76, 0.56))
-	draw_circle(pos - fwd * (r * 0.22) + right * (r * 0.22), r * 0.14, Color(0.76, 1.0, 0.94, 0.68))
-	draw_circle(pos - fwd * (r * 0.34) - right * (r * 0.18), r * 0.11, Color(0.76, 1.0, 0.94, 0.58))
-
-	# Big glossy expressive friendly eyes
-	for sd in [-1.0, 1.0]:
-		var ep: Vector2 = pos + fwd * (r * 0.44) + right * (sd * r * 0.35)
-		_draw_gel_eye(ep, r * 0.27, fwd, Color("#0284C7"))
+	var breathe: float = sin(anim_t * 5.8 + pos.x * 0.05)
+	var sx: float = 1.0 + breathe * 0.055
+	var sy: float = 1.0 - breathe * 0.045
+	var sway_rot: float = rot + sin(anim_t * 4.6 + pos.y * 0.04) * 0.06
+	SupercellDraw.draw_shadow_ellipse(self, pos + Vector2(0.0, r * 0.64), r * 0.90, r * 0.34, 0.16)
+	_draw_sprite(TEX_ECO_KIN, pos, sway_rot, r * 3.3, Color(0.92, 0.98, 1.0, 1.0), sx, sy, true)
 
 	# Floating communication / quest status badge above kin
 	var bob: float = sin(anim_t * 5.2 + pos.y * 0.04) * 3.0
@@ -930,7 +782,6 @@ func _draw_abyssal_leviathan_boss(ent: Dictionary, anim_t: float) -> void:
 	var shield_ratio: float = clampf(float(ent.get("shield_ratio", 0.0)), 0.0, 1.0)
 	var bname: String = String(ent.get("name", "深渊利维坦"))
 	var fwd := Vector2(cos(rot), sin(rot))
-	var right := Vector2(-fwd.y, fwd.x)
 
 	# 1. Red charge / lunge telegraph lane
 	if state == "telegraph" or state == "charge_telegraph" or state == "dash_telegraph" or state == "lunge_telegraph":
@@ -941,85 +792,44 @@ func _draw_abyssal_leviathan_boss(ent: Dictionary, anim_t: float) -> void:
 		draw_arc(pos, r * 1.56, 0.0, TAU, 40, Color(1.0, 0.24, 0.32, warn_a), 3.6, true)
 
 	# 2. Abyssal violet / enraged crimson bioluminescent aura
-	var aura_col: Color = Color(1.0, 0.16, 0.28, 0.24 + 0.08 * sin(anim_t * 8.0)) if enraged else Color(0.24, 0.14, 0.58, 0.20)
+	var aura_col: Color = Color(1.0, 0.16, 0.28, 0.24 + 0.08 * sin(anim_t * 8.0)) if enraged else Color(0.24, 0.14, 0.58, 0.22)
 	draw_circle(pos, r * (1.72 + sin(anim_t * 4.2) * 0.06), aura_col)
 
-	var body_base: Color = Color(1.0, 1.0, 1.0, 0.94) if hit_flash > 0.02 else (Color(0.56, 0.16, 0.34, 0.86) if enraged else Color(0.18, 0.20, 0.50, 0.86))
-	var plate_col: Color = Color(1.0, 0.92, 0.94, 0.90) if hit_flash > 0.02 else (Color(0.92, 0.24, 0.42, 0.78) if enraged else Color(0.14, 0.62, 0.74, 0.72))
-	var rim_col: Color = Color(1.0, 0.62, 0.72, 0.92) if enraged else Color(0.46, 0.96, 1.0, 0.90)
+	# 3. Hand-painted Abyssal Leviathan Boss sprite
+	var breathe: float = sin(anim_t * (5.2 if enraged else 3.4))
+	var sx: float = 1.0 + breathe * 0.045
+	var sy: float = 1.0 - breathe * 0.038
+	var sway_rot: float = rot + sin(anim_t * (3.6 if enraged else 2.2)) * 0.035
+	var tint: Color
+	if hit_flash > 0.02:
+		tint = Color(1.38, 1.38, 1.38, 1.0)
+	elif enraged:
+		tint = Color(1.12, 0.80, 0.86, 1.0)
+	else:
+		tint = Color.WHITE
 
-	# 3. Massive undulating serpentine tail segments
-	for s in range(5, 0, -1):
-		var st: float = float(s) / 5.0
-		var sway: float = sin(anim_t * (6.2 if enraged else 4.0) - st * 4.4) * r * 0.55 * st
-		var tp: Vector2 = pos - fwd * (r * (0.65 + st * 1.85)) + right * sway
-		var trx: float = r * lerpf(0.76, 0.26, st)
-		var try: float = r * lerpf(0.64, 0.20, st)
-		_draw_gel_ellipse(tp, trx, try, rot, Color(body_base.r, body_base.g, body_base.b, 0.72 + (1.0 - st) * 0.14), rim_col, 1.5, 16)
-		if hit_flash <= 0.02:
-			draw_circle(tp, trx * 0.26, Color(rim_col.r, rim_col.g, rim_col.b, 0.62))
+	SupercellDraw.draw_shadow_ellipse(self, pos + Vector2(0.0, r * 0.78), r * 1.55, r * 0.50, 0.24)
+	_draw_sprite(TEX_ECO_LEVIATHAN, pos, sway_rot, r * 4.6, tint, sx, sy, true)
+	if hit_flash > 0.02:
+		draw_circle(pos, r * 1.05, Color(1.0, 1.0, 1.0, clampf(hit_flash * 0.45, 0.0, 0.45)))
 
-	# 4. Sweeping translucent pectoral wings / fins
-	for sd in [-1.0, 1.0]:
-		var wing_wave: float = sin(anim_t * 3.8 + sd * 0.4) * r * 0.16
-		var wing := PackedVector2Array([
-			pos + fwd * (r * 0.48) + right * (sd * r * 0.66),
-			pos + fwd * (r * 0.08 + wing_wave) + right * (sd * r * 1.98),
-			pos - fwd * (r * 0.58 - wing_wave) + right * (sd * r * 1.62),
-			pos - fwd * (r * 0.82) + right * (sd * r * 0.68),
-		])
-		draw_colored_polygon(wing, Color(plate_col.r, plate_col.g, plate_col.b, 0.54))
-		draw_polyline(wing, rim_col, 2.0, true)
-		# Bioluminescent wing veins
-		draw_line(pos + fwd * (r * 0.24) + right * (sd * r * 0.72), pos + fwd * (r * 0.04 + wing_wave) + right * (sd * r * 1.86), Color(rim_col.r, rim_col.g, rim_col.b, 0.58), 2.0, true)
-		draw_line(pos - fwd * (r * 0.14) + right * (sd * r * 0.74), pos - fwd * (r * 0.48 - wing_wave) + right * (sd * r * 1.50), Color(rim_col.r, rim_col.g, rim_col.b, 0.46), 1.6, true)
-
-	# 5. Jagged Abyssal Maw Pincers
-	for sd in [-1.0, 1.0]:
-		var snap: float = 0.08 + 0.08 * sin(anim_t * (8.0 if enraged else 4.2))
-		var m_base: Vector2 = pos + fwd * (r * 0.78) + right * (sd * r * 0.48)
-		var m_mid: Vector2 = pos + fwd * (r * 1.38) + right * (sd * r * (0.72 + snap))
-		var m_tip: Vector2 = pos + fwd * (r * 1.72) + right * (sd * r * (0.20 + snap * 0.5))
-		var maw := PackedVector2Array([m_base, m_mid, m_tip, m_base + fwd * (r * 0.34) - right * (sd * r * 0.10)])
-		draw_colored_polygon(maw, Color(0.96, 0.88, 0.96, 0.90))
-		draw_polyline(PackedVector2Array([m_base, m_mid, m_tip]), rim_col, 2.0, true)
-
-	# 6. Main colossal multi-layered gelatinous titan carapace
-	_draw_gel_ellipse(pos, r * 1.24, r * 0.94, rot, body_base, rim_col, 2.4, 28)
-
-	# Glowing armored dorsal plates
-	for pl in range(3):
-		var pf: float = lerpf(-0.46, 0.36, float(pl) / 2.0)
-		var pc: Vector2 = pos + fwd * (r * pf)
-		_draw_gel_ellipse(pc, r * (0.34 - float(pl) * 0.04), r * (0.64 - float(pl) * 0.07), rot, plate_col, Color(rim_col.r, rim_col.g, rim_col.b, 0.78), 1.5, 16)
-
-	# Rows of luminous abyssal eyes (3 pairs for awe-inspiring cosmic dread!)
-	var eye_iris: Color = Color("#FF3838") if enraged else Color("#38BDF8")
-	for row in range(3):
-		var ef: float = lerpf(0.68, 0.16, float(row) / 2.0)
-		var es: float = lerpf(0.32, 0.62, float(row) / 2.0)
-		var er: float = r * lerpf(0.16, 0.10, float(row) / 2.0)
-		for sd in [-1.0, 1.0]:
-			var ep: Vector2 = pos + fwd * (r * ef) + right * (sd * r * es)
-			_draw_gel_eye(ep, er, fwd, eye_iris, enraged)
-
-	# 7. Luminous cyan-purple suppression shield arc
+	# 4. Luminous cyan-purple suppression shield arc
 	var font: Font = UITheme.get_bold_font()
 	if shield_ratio > 0.01:
-		var sh_r: float = r * 1.48
+		var sh_r: float = r * 1.52
 		var seg_count: int = clampi(int(ceil(shield_ratio * 4.5)), 1, 3)
 		var base_a: float = anim_t * 1.05
 		var span: float = TAU / float(seg_count)
 		for s in range(seg_count):
 			var a0: float = base_a + float(s) * span + 0.14
 			var a1: float = a0 + span - 0.28
-			draw_arc(pos, sh_r, a0, a1, 18, Color(0.12, 0.18, 0.42, 0.45), 9.0, true)
-			draw_arc(pos, sh_r, a0, a1, 18, ArtPalette.S1_LEVIATHAN_SHIELD, 5.2, true)
+			draw_arc(pos, sh_r, a0, a1, 18, Color(0.12, 0.18, 0.42, 0.42), 8.5, true)
+			draw_arc(pos, sh_r, a0, a1, 18, ArtPalette.S1_LEVIATHAN_SHIELD, 4.8, true)
 			draw_arc(pos, sh_r, a0 + 0.08, a1 - 0.08, 12, Color("#67E8F9"), 2.0, true)
 		var sh_txt: String = "深海护盾 %d%%" % int(round(shield_ratio * 100.0))
 		SupercellDraw.draw_outlined_text(self, font, pos + Vector2(0.0, r + 24.0), sh_txt, 12, Color("#E9D5FF"), ArtPalette.OUTLINE, 3)
 
-	# 8. Slim Boss HP bar + Chinese title
+	# 5. Slim Boss HP bar + Chinese title
 	var bar_col: Color = ArtPalette.S1_LEVIATHAN_CRIMSON if enraged else ArtPalette.S1_LEVIATHAN_CORE
 	SupercellDraw.draw_hp_bar(self, pos + Vector2(0.0, -r - 22.0), 108.0, 9.0, hp_ratio, bar_col)
 	var tag: String = "%s [狂暴]" % bname if enraged else bname
@@ -1303,6 +1113,21 @@ func _draw_projectile(proj: Dictionary, anim_t: float) -> void:
 
 	# Friendly stylized bolts
 	match kind:
+		"dart", "bone_dart", "spine":
+			var perp := Vector2(-dir.y, dir.x)
+			draw_line(pos - dir * (r * 0.4), pos - dir * (r * 3.4), Color(col.r, col.g, col.b, 0.28), r * 1.15, true)
+			draw_line(pos - dir * (r * 0.2), pos - dir * (r * 2.2), Color(0.95, 1.0, 0.96, 0.55), maxf(1.5, r * 0.42), true)
+			var dart_pts := PackedVector2Array([
+				pos + dir * (r * 2.05),
+				pos - dir * (r * 0.35) + perp * (r * 0.62),
+				pos - dir * (r * 1.15),
+				pos - dir * (r * 0.35) - perp * (r * 0.62),
+			])
+			draw_colored_polygon(dart_pts, col)
+			var dart_closed := PackedVector2Array(dart_pts)
+			dart_closed.append(dart_pts[0])
+			draw_polyline(dart_closed, Color(1.0, 0.98, 0.88, 0.92), 1.3, true)
+			draw_line(pos + dir * (r * 1.95), pos - dir * (r * 0.7), Color(1.0, 1.0, 0.96, 0.95), 1.6, true)
 		"torpedo", "railgun":
 			SupercellDraw.draw_outlined_capsule(self, pos - dir * (r * 1.4), pos + dir * (r * 1.2), r * 0.72, col, ArtPalette.OUTLINE, 2.0)
 			draw_circle(pos + dir * (r * 0.6), r * 0.35, Color.WHITE)

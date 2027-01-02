@@ -52,12 +52,15 @@ const STAGE1_MEAT_BURST_COUNTS: Dictionary = {
 	"microbe_predator": 5,
 	"reef_stalker": 6,
 	"ocean_kin": 4,
+	"rival_dart": 4,
+	"rival_venom": 5,
 	"abyssal_leviathan": 9,
 }
 const ACTIVE_SKILL_MAX_CDS: Dictionary = {
 	"poison": 4.2,
 	"electric": 5.0,
 	"jet": 3.6,
+	"dart": 3.4,
 }
 
 var dna: float = 0.0
@@ -72,7 +75,7 @@ var pending_mutation: Dictionary = {}
 var ocean_event_label: String = ""
 var ocean_event_timer: float = 0.0
 var feeding_beams: Array[Dictionary] = []
-var active_skill_cds: Dictionary = {"poison": 0.0, "electric": 0.0, "jet": 0.0}
+var active_skill_cds: Dictionary = {"poison": 0.0, "electric": 0.0, "jet": 0.0, "dart": 0.0}
 var _kin_respawn_timers: Array[float] = []
 
 # Stage 2 状态
@@ -175,7 +178,7 @@ func start_new_run() -> void:
 	ocean_event_label = ""
 	ocean_event_timer = 0.0
 	feeding_beams.clear()
-	active_skill_cds = {"poison": 0.0, "electric": 0.0, "jet": 0.0}
+	active_skill_cds = {"poison": 0.0, "electric": 0.0, "jet": 0.0, "dart": 0.0}
 	_kin_respawn_timers.clear()
 	_next_ocean_event_cd = 22.0
 	_next_ocean_event_is_vent = false
@@ -554,7 +557,7 @@ func trigger_active_skill(skill_id: String) -> bool:
 			for target in entities:
 				if not target.alive:
 					continue
-				if not (target.kind in ["microbe_small", "sting_jelly", "microbe_predator", "reef_stalker", "abyssal_leviathan"]):
+				if not (target.kind in ["microbe_small", "sting_jelly", "microbe_predator", "reef_stalker", "rival_dart", "rival_venom", "abyssal_leviathan"]):
 					continue
 				if target.pos.distance_to(player.pos) <= 72.0 + target.radius:
 					var epic_mult := 1.4 if (target.kind == "reef_stalker" or target.kind == "abyssal_leviathan") else 1.0
@@ -583,7 +586,7 @@ func trigger_active_skill(skill_id: String) -> bool:
 			for ent in entities:
 				if not ent.alive:
 					continue
-				if not (ent.kind in ["microbe_small", "sting_jelly", "microbe_predator", "reef_stalker", "abyssal_leviathan"]):
+				if not (ent.kind in ["microbe_small", "sting_jelly", "microbe_predator", "reef_stalker", "rival_dart", "rival_venom", "abyssal_leviathan"]):
 					continue
 				if player.pos.distance_to(ent.pos) <= 165.0 + ent.radius:
 					targets.append(ent)
@@ -618,6 +621,48 @@ func trigger_active_skill(skill_id: String) -> bool:
 				"pos": player.pos + Vector2(0.0, -34.0),
 				"text": "涡流突刺 +%d护盾" % int(round(sh)),
 				"color": ArtPalette.S1_CURRENT_FLOW,
+			})
+			return true
+
+		"dart":
+			if not player.has_organ("organ_dart"):
+				return false
+			active_skill_cds["dart"] = float(ACTIVE_SKILL_MAX_CDS["dart"])
+			var nearest_enemy := _find_nearest_enemy(
+				player.pos,
+				360.0,
+				["microbe_predator", "reef_stalker", "rival_dart", "rival_venom", "abyssal_leviathan", "sting_jelly", "microbe_small", "plankton_diatom"]
+			)
+			var base_ang := player.rot
+			if nearest_enemy != null:
+				base_ang = (nearest_enemy.pos - player.pos).angle()
+			var d_col := Color("#FFB347")
+			var spread: Array[float] = [-0.18, 0.0, 0.18]
+			for offset_rad in spread:
+				var ang := base_ang + offset_rad
+				var dir := Vector2(cos(ang), sin(ang))
+				projectiles.append({
+					"pos": player.pos + dir * (player.radius + 8.0),
+					"vel": dir * 360.0,
+					"speed": 360.0,
+					"radius": 5.5,
+					"color": d_col,
+					"friendly": true,
+					"owner": "player",
+					"kind": "player_dart",
+					"dmg": 22.0,
+					"life": 1.2,
+					"pierce": false,
+					"homing": false,
+					"hit_ids": [],
+					"slow_timer": 0.0,
+				})
+			sfx_event.emit("pulse")
+			vfx_event.emit("ring", {"pos": player.pos, "color": d_col, "max_radius": 68.0, "duration": 0.22})
+			vfx_event.emit("float_text", {
+				"pos": player.pos + Vector2(0.0, -34.0),
+				"text": "刺镖齐射！",
+				"color": d_col,
 			})
 			return true
 
@@ -811,7 +856,7 @@ func _setup_stage1() -> void:
 	ocean_event_label = ""
 	ocean_event_timer = 0.0
 	feeding_beams.clear()
-	active_skill_cds = {"poison": 0.0, "electric": 0.0, "jet": 0.0}
+	active_skill_cds = {"poison": 0.0, "electric": 0.0, "jet": 0.0, "dart": 0.0}
 	_kin_respawn_timers.clear()
 	_next_ocean_event_cd = 22.0
 	_next_ocean_event_is_vent = false
@@ -844,6 +889,8 @@ func _setup_stage1() -> void:
 		"sting_jelly": 4.8,
 		"microbe_predator": 6.0,
 		"reef_stalker": 9.0,
+		"rival_dart": 9.0,
+		"rival_venom": 11.0,
 	}
 
 	# 开局在玩家透明细胞 (0,0) 周围 65..175px 生成丰富的奇异营养环簇
@@ -885,6 +932,8 @@ func _setup_stage1() -> void:
 		_spawn_stage1_entity("microbe_predator", 270.0)
 	for _i in range(2):
 		_spawn_stage1_entity("reef_stalker", 400.0)
+	_spawn_stage1_entity("rival_dart", 220.0)
+	_spawn_stage1_entity("rival_venom", 280.0)
 
 	# 4 只友好海域同类分布在不同象限，便于探索与结交
 	var kin_anchors := [
@@ -1014,7 +1063,7 @@ func _step_stage1(dt: float) -> void:
 	var arena_r := GameConfig.get_arena_radius(GameConfig.STAGE_TIDEPOOL)
 
 	# 0. 推进主动技能冷却、进食能量光束生命周期与同类补位倒计时
-	for sk in ["poison", "electric", "jet"]:
+	for sk in ["poison", "electric", "jet", "dart"]:
 		if float(active_skill_cds.get(sk, 0.0)) > 0.0:
 			active_skill_cds[sk] = maxf(0.0, float(active_skill_cds[sk]) - dt)
 	for b_idx in range(feeding_beams.size() - 1, -1, -1):
@@ -1041,7 +1090,7 @@ func _step_stage1(dt: float) -> void:
 	_step_stage1_events(dt, arena_r)
 
 	# 4. 持续生态刷新（保证永不卡死）
-	for kind in ["nutrient_green", "nutrient_gold", "nutrient_spiral", "nutrient_star", "nutrient_coral", "nutrient_crystal", "plankton_diatom", "microbe_small", "sting_jelly", "microbe_predator", "reef_stalker"]:
+	for kind in ["nutrient_green", "nutrient_gold", "nutrient_spiral", "nutrient_star", "nutrient_coral", "nutrient_crystal", "plankton_diatom", "microbe_small", "sting_jelly", "microbe_predator", "reef_stalker", "rival_dart", "rival_venom"]:
 		var cfg: Dictionary = GameConfig.STAGE1_ENTITIES[kind]
 		_spawn_timers[kind] = float(_spawn_timers.get(kind, 1.5)) - dt
 		if float(_spawn_timers[kind]) <= 0.0:
@@ -1054,6 +1103,10 @@ func _step_stage1(dt: float) -> void:
 					min_d = 380.0
 				elif kind == "sting_jelly":
 					min_d = 210.0
+				elif kind == "rival_dart":
+					min_d = 220.0
+				elif kind == "rival_venom":
+					min_d = 280.0
 				_spawn_stage1_entity(kind, min_d)
 
 	# 达到深海领主（Tier 3 / 175 DNA）时确保深渊利维坦刷出
@@ -1341,6 +1394,114 @@ func _step_stage1(dt: float) -> void:
 					closest_kin_dist = dist
 					closest_kin = ent
 
+			"rival_dart", "rival_venom":
+				var is_venom := (ent.kind == "rival_venom")
+				var r_cfg: Dictionary = GameConfig.STAGE1_ENTITIES[ent.kind]
+				var chase_r := float(r_cfg.get("chase_range", 210.0))
+				var spd := ent.get_effective_speed()
+				var provoked := (ent.hp < ent.max_hp)
+				var hostile := provoked or (ent.tier > player.ocean_tier)
+				ent.dangerous = hostile
+				ent.aux_timer = maxf(0.0, ent.aux_timer - dt)
+				var has_cover := (ocean_tier <= 2 and _has_rock_cover_between(ent.pos, player.pos))
+				var can_target_player := hostile and (not player.in_kelp_stealth or provoked) and dist < chase_r and dist > 0.1 and (not has_cover or dist < 95.0)
+				var food_target := _find_nearest_kin_food(ent.pos, 230.0)
+				if spd > 0.0:
+					if ent.blind_timer > 0.0:
+						var confused := Vector2(cos(anim_t * 3.0 + float(ent.id)), sin(anim_t * 2.4 + float(ent.id) * 1.3)) * spd
+						ent.vel = ent.vel.lerp(confused, clampf(dt * 3.0, 0.0, 1.0))
+					elif can_target_player:
+						var p_aggro := 0.52 if has_cover else (1.12 if is_venom else 1.0)
+						var desired_dir := to_player / dist
+						if not is_venom and dist < 115.0:
+							# 刺镖同类保持中距离游走齐射
+							desired_dir = Vector2(-desired_dir.y, desired_dir.x) * 0.75 + (-desired_dir * 0.35)
+						ent.vel = ent.vel.lerp(desired_dir.normalized() * (spd * p_aggro), clampf(dt * (2.6 if has_cover else 4.8), 0.0, 1.0))
+						ent.rot = lerp_angle(ent.rot, to_player.angle(), clampf(dt * 6.5, 0.0, 1.0))
+						if not is_venom and dist <= 210.0 and not has_cover and ent.aux_timer <= 0.0:
+							ent.aux_timer = 2.1
+							var d_dir := to_player / dist
+							projectiles.append({
+								"pos": ent.pos + d_dir * (ent.radius + 6.0),
+								"vel": d_dir * 265.0,
+								"speed": 265.0,
+								"radius": 5.0,
+								"color": Color("#FF9F43"),
+								"friendly": false,
+								"owner": "enemy",
+								"kind": "rival_dart",
+								"dmg": 10.0,
+								"life": 1.4,
+								"pierce": false,
+								"homing": false,
+								"hit_ids": [],
+								"slow_timer": 0.0,
+							})
+							vfx_event.emit("ring", {"pos": ent.pos, "color": Color("#FF9F43"), "max_radius": 38.0, "duration": 0.18})
+						elif is_venom and provoked and ent.aux_timer <= 0.0 and dist <= 185.0:
+							ent.aux_timer = 3.8
+							var puff := _make_entity("enemy_venom_puff", ent.pos, 34.0, 2.2)
+							puff.max_hp = 2.2
+							puff.contact_dmg = 7.0
+							puff.dangerous = true
+							entities.append(puff)
+							vfx_event.emit("ring", {"pos": ent.pos, "color": Color("#D980FA"), "max_radius": 44.0, "duration": 0.22})
+					elif food_target != null and food_target.alive:
+						var to_food := food_target.pos - ent.pos
+						var fd := to_food.length()
+						if fd > 0.1:
+							ent.vel = ent.vel.lerp((to_food / fd) * (spd * 0.94), clampf(dt * 4.0, 0.0, 1.0))
+							ent.rot = lerp_angle(ent.rot, to_food.angle(), clampf(dt * 6.0, 0.0, 1.0))
+						if fd <= ent.radius + food_target.radius + 9.0:
+							_emit_feeding_beam(food_target.pos, ent.pos, _get_stage1_food_color(food_target.kind), 0.28)
+							ent.hp = minf(ent.max_hp, ent.hp + maxf(5.0, food_target.heal_value))
+							food_target.alive = false
+					else:
+						var patrol := Vector2(cos(anim_t * 0.8 + float(ent.id) * 1.5), sin(anim_t * 0.65 + float(ent.id))) * (spd * 0.50)
+						ent.vel = ent.vel.lerp(patrol, clampf(dt * 2.4, 0.0, 1.0))
+						if ent.vel.length_squared() > 4.0:
+							ent.rot = lerp_angle(ent.rot, ent.vel.angle(), clampf(dt * 5.8, 0.0, 1.0))
+				else:
+					ent.vel = ent.vel.lerp(Vector2.ZERO, clampf(dt * 6.0, 0.0, 1.0))
+				ent.pos += ent.vel * dt
+				ent.pos = _resolve_stage1_rock_collision(ent.pos, ent.radius)
+				_clamp_to_arena(ent, arena_r)
+
+				if dist <= player.radius + ent.radius + 2.0:
+					if ocean_tier >= ent.tier + 2:
+						_absorb_stage1_entity(ent)
+						entities.remove_at(i)
+						i -= 1
+						continue
+					elif _try_spine_counter_hit(ent):
+						if not ent.alive:
+							entities.remove_at(i)
+							i -= 1
+							continue
+					else:
+						if (ocean_tier >= ent.tier or player.has_organ("organ_jaws")) and player.attack_cd <= 0.0:
+							_apply_player_bite(ent, 28.0 if is_venom else 26.0)
+							if not ent.alive:
+								entities.remove_at(i)
+								i -= 1
+								continue
+						if hostile:
+							_apply_stage1_player_hit(ent, ent.contact_dmg)
+							if phase != "playing":
+								return
+
+			"enemy_venom_puff":
+				ent.hp = maxf(0.0, ent.hp - dt)
+				if ent.hp <= 0.0:
+					ent.alive = false
+					entities.remove_at(i)
+					i -= 1
+					continue
+				if dist <= ent.radius + player.radius and not player.has_poison_immunity():
+					_apply_stage1_player_hit(ent, ent.contact_dmg * 0.85)
+					if phase != "playing":
+						return
+
 			"abyssal_leviathan":
 				_step_abyssal_leviathan(ent, dt, arena_r)
 				if phase != "playing":
@@ -1377,7 +1538,7 @@ func _step_stage1(dt: float) -> void:
 				for target in entities:
 					if not target.alive:
 						continue
-					if not (target.kind in ["microbe_small", "sting_jelly", "microbe_predator", "reef_stalker", "abyssal_leviathan"]):
+					if not (target.kind in ["microbe_small", "sting_jelly", "microbe_predator", "reef_stalker", "rival_dart", "rival_venom", "abyssal_leviathan"]):
 						continue
 					if target.pos.distance_to(ent.pos) <= ent.radius + target.radius:
 						var epic_mult := 1.4 if (target.kind == "reef_stalker" or target.kind == "abyssal_leviathan") else 1.0
@@ -1482,7 +1643,7 @@ func _step_stage1_classic_organs(dt: float) -> void:
 		for ent in entities:
 			if not ent.alive:
 				continue
-			if not (ent.kind in ["microbe_small", "sting_jelly", "microbe_predator", "reef_stalker", "abyssal_leviathan"]):
+			if not (ent.kind in ["microbe_small", "sting_jelly", "microbe_predator", "reef_stalker", "rival_dart", "rival_venom", "abyssal_leviathan"]):
 				continue
 			if player.pos.distance_to(ent.pos) <= 135.0 + ent.radius:
 				zapped.append(ent)
@@ -1780,7 +1941,7 @@ func _step_stage1_brood_allies(dt: float, arena_r: float) -> void:
 		var atk_cd := maxf(0.0, float(ally.get("atk_cd", 0.0)) - dt)
 		ally["atk_cd"] = atk_cd
 
-		var target := _find_nearest_enemy(player.pos, 210.0, ["sting_jelly", "microbe_predator", "reef_stalker", "abyssal_leviathan"])
+		var target := _find_nearest_enemy(player.pos, 210.0, ["sting_jelly", "microbe_predator", "reef_stalker", "rival_dart", "rival_venom", "abyssal_leviathan"])
 		var nutrient := _find_nearest_enemy(player.pos, 150.0, STAGE1_PASSIVE_FOOD_KINDS)
 		var goal := player.pos + Vector2(cos(anim_t * 2.4 + float(idx) * PI), sin(anim_t * 2.4 + float(idx) * PI)) * (player.radius + 32.0)
 		if target != null and target.alive:
@@ -1967,9 +2128,39 @@ func _step_stage1_projectiles(dt: float, arena_r: float) -> void:
 			projectiles.remove_at(i)
 			i -= 1
 			continue
-		if not bool(proj["friendly"]) and ppos.distance_to(player.pos) <= float(proj["radius"]) + player.radius:
+		var is_friendly := bool(proj.get("friendly", false)) or String(proj.get("owner", "")) == "player"
+		if is_friendly:
+			var hit_target: StageEntity = null
+			var prad := float(proj.get("radius", 5.5))
+			for ent in entities:
+				if not ent.alive:
+					continue
+				if not (ent.kind in ["plankton_diatom", "microbe_small", "sting_jelly", "microbe_predator", "reef_stalker", "rival_dart", "rival_venom", "abyssal_leviathan"]):
+					continue
+				if ppos.distance_to(ent.pos) <= prad + ent.radius:
+					hit_target = ent
+					break
+			if hit_target != null:
+				var dmg := float(proj.get("dmg", 22.0))
+				var dealt := hit_target.apply_damage(dmg)
+				vfx_event.emit("burst", {"pos": ppos, "color": Color("#FFB347"), "count": 6, "radius": 18.0})
+				if dealt > 0.0:
+					vfx_event.emit("float_text", {
+						"pos": hit_target.pos + Vector2(0.0, -20.0),
+						"text": "刺镖 %d" % int(round(dealt)),
+						"color": Color("#FFB347"),
+					})
+				_check_kin_rescue_bonus(hit_target)
+				if not hit_target.alive:
+					_handle_stage1_enemy_killed(hit_target)
+					if phase != "playing":
+						return
+				projectiles.remove_at(i)
+		elif ppos.distance_to(player.pos) <= float(proj.get("radius", 5.0)) + player.radius:
+			var p_kind := String(proj.get("kind", ""))
+			var attacker: StageEntity = ocean_boss_entity if p_kind != "rival_dart" else null
 			projectiles.remove_at(i)
-			_apply_stage1_player_hit(ocean_boss_entity, float(proj["dmg"]))
+			_apply_stage1_player_hit(attacker, float(proj["dmg"]))
 			if phase != "playing":
 				return
 		i -= 1
@@ -1997,7 +2188,7 @@ func _apply_player_bite(target: StageEntity, base_dmg: float) -> void:
 func _try_spine_counter_hit(ent: StageEntity) -> bool:
 	if not player.has_organ("organ_spines") or ent == null or not ent.alive:
 		return false
-	if not (ent.kind in ["microbe_predator", "reef_stalker", "abyssal_leviathan"]):
+	if not (ent.kind in ["microbe_predator", "reef_stalker", "rival_dart", "rival_venom", "abyssal_leviathan"]):
 		return false
 	var diff := player.pos - ent.pos
 	if diff.length_squared() < 0.0001:
@@ -2103,7 +2294,7 @@ func _apply_stage1_player_hit(attacker: StageEntity, raw_dmg: float) -> void:
 	if player.metabolism == "autotroph":
 		vfx_event.emit("ring", {"pos": player.pos, "color": ArtPalette.TITAN_PRIMARY, "max_radius": 120.0, "duration": 0.30})
 		for e in entities:
-			if e.alive and e.kind in ["sting_jelly", "microbe_predator", "reef_stalker", "abyssal_leviathan"]:
+			if e.alive and e.kind in ["sting_jelly", "microbe_predator", "reef_stalker", "rival_dart", "rival_venom", "abyssal_leviathan"]:
 				if e.pos.distance_to(player.pos) <= 120.0 + e.radius:
 					e.slow_timer = maxf(e.slow_timer, 2.2)
 
@@ -2137,7 +2328,7 @@ func _spawn_stage1_entity_at(kind: String, p: Vector2) -> void:
 
 func _absorb_stage1_entity(ent: StageEntity) -> void:
 	ent.alive = false
-	var is_living_prey := ent.kind in ["plankton_diatom", "microbe_small", "sting_jelly", "microbe_predator", "reef_stalker", "abyssal_leviathan"]
+	var is_living_prey := ent.kind in ["plankton_diatom", "microbe_small", "sting_jelly", "microbe_predator", "reef_stalker", "rival_dart", "rival_venom", "abyssal_leviathan"]
 	var dna_gain := ent.value
 	if is_living_prey:
 		if player.metabolism == "heterotroph":
@@ -2173,6 +2364,10 @@ func _absorb_stage1_entity(ent: StageEntity) -> void:
 			player.shift_diet(18.0)
 		"reef_stalker":
 			player.shift_diet(24.0)
+		"rival_dart":
+			player.shift_diet(14.0)
+		"rival_venom":
+			player.shift_diet(18.0)
 		"abyssal_leviathan":
 			player.shift_diet(32.0)
 
@@ -2194,11 +2389,11 @@ func _absorb_stage1_entity(ent: StageEntity) -> void:
 	# 推进同类委托进度
 	if STAGE1_PLANT_MINERAL_KINDS.has(ent.kind) or ent.kind == "plankton_diatom":
 		_advance_quests("collect_algae", 1.0)
-	if ent.kind in ["sting_jelly", "microbe_predator", "reef_stalker"]:
+	if ent.kind in ["sting_jelly", "microbe_predator", "reef_stalker", "rival_dart", "rival_venom"]:
 		_advance_quests("hunt_threat", 1.0)
 
 	var col := _get_stage1_food_color(ent.kind)
-	if ent.kind in ["nutrient_gold", "nutrient_crystal", "meat_chunk", "microbe_predator", "reef_stalker"]:
+	if ent.kind in ["nutrient_gold", "nutrient_crystal", "meat_chunk", "microbe_predator", "reef_stalker", "rival_dart", "rival_venom"]:
 		sfx_event.emit("dna_chime")
 	else:
 		sfx_event.emit("pickup")
@@ -2224,7 +2419,7 @@ func _handle_stage1_enemy_killed(ent: StageEntity) -> void:
 		var drop_kind := ent.kind
 		_check_kin_rescue_bonus(ent)
 		_absorb_stage1_entity(ent)
-		if drop_kind in ["sting_jelly", "microbe_predator", "reef_stalker"] and _count_entities("part_orb") < 3:
+		if drop_kind in ["sting_jelly", "microbe_predator", "reef_stalker", "rival_dart", "rival_venom"] and _count_entities("part_orb") < 3:
 			var should_drop := (drop_kind == "reef_stalker") or (_rng.randf() < 0.55)
 			if should_drop:
 				_spawn_stage1_entity_at("part_orb", drop_pos)
@@ -3540,6 +3735,13 @@ func get_hud_snapshot() -> Dictionary:
 				"cd": float(active_skill_cds.get("jet", 0.0)),
 				"max_cd": float(ACTIVE_SKILL_MAX_CDS["jet"]),
 			})
+		if player.has_organ("organ_dart"):
+			active_skills.append({
+				"id": "dart",
+				"name": "飞镖",
+				"cd": float(active_skill_cds.get("dart", 0.0)),
+				"max_cd": float(ACTIVE_SKILL_MAX_CDS["dart"]),
+			})
 
 	return {
 		"phase": phase,
@@ -3890,6 +4092,10 @@ func _get_stage1_food_color(kind: String) -> Color:
 			return Color("#FF5E6E")
 		"microbe_predator", "reef_stalker":
 			return ArtPalette.APEX_GOLD
+		"rival_dart":
+			return Color("#FF9F43")
+		"rival_venom":
+			return Color("#D980FA")
 		_:
 			return ArtPalette.S1_NUTRIENT_GREEN
 
