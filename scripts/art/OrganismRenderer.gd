@@ -7,7 +7,36 @@ extends Node2D
 ## 4 iconic Ultimate Ascension Forms) AND provides static rendering hooks for
 ## the Title Codex & Evolution Picker cards!
 
+const _HERO_CELL_TEX: Texture2D = preload("res://assets/ocean/player_cell_hero.png")
+const _KIN_TEX: Texture2D = preload("res://assets/ocean/ocean_kin.png")
+
 var _state: Dictionary = {}
+
+
+static func _draw_textured_swim(
+	ci: CanvasItem,
+	tex: Texture2D,
+	pos: Vector2,
+	rot: float,
+	target_len: float,
+	tint: Color,
+	squash_x: float = 1.0,
+	squash_y: float = 1.0,
+	upright_flip: bool = true
+) -> void:
+	if tex == null:
+		return
+	var tex_sz: Vector2 = tex.get_size()
+	var longest: float = maxf(tex_sz.x, tex_sz.y)
+	if longest <= 0.0:
+		return
+	var draw_sz: Vector2 = tex_sz * (target_len / longest)
+	var sy: float = squash_y
+	if upright_flip and cos(rot) < -0.05:
+		sy = -sy
+	ci.draw_set_transform(pos, rot, Vector2(squash_x, sy))
+	ci.draw_texture_rect(tex, Rect2(-draw_sz * 0.5, draw_sz), false, tint)
+	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 func set_render_state(state: Dictionary) -> void:
@@ -170,7 +199,7 @@ static func draw_organism(
 	elif stage == 2:
 		_draw_stage2_creature(ci, pos, rot, traits, anim_t, s)
 	else:
-		_draw_stage1_spore(ci, pos, rot, traits, anim_t, s)
+		_draw_stage1_spore(ci, pos, rot, traits, anim_t, s, locked_silhouette)
 
 	# Active protective shield bubble
 	if shield_ratio > 0.01 and not locked_silhouette:
@@ -395,45 +424,26 @@ static func _draw_stage1_buddy(ci: CanvasItem, bd: Dictionary, anim_t: float) ->
 	var rot: float = float(bd.get("rot", -PI * 0.5))
 	var r: float = maxf(10.0, float(bd.get("radius", 14.5)))
 	var hp_ratio: float = float(bd.get("hp_ratio", 1.0))
-	var fwd: Vector2 = Vector2(cos(rot), sin(rot))
-	var right: Vector2 = Vector2(-fwd.y, fwd.x)
-	var soft_out: Color = ArtPalette.SOFT_OUTLINE_OCEAN
 
-	# Friendly cyan-gold glass ally aura ring
+	# Friendly cyan-gold ally aura ring
 	var aura_p: float = 0.88 + 0.12 * sin(anim_t * 5.0 + pos.x * 0.04)
 	ci.draw_circle(pos, r * 1.44 * aura_p, Color(ArtPalette.S1_SONAR_CYAN.r, ArtPalette.S1_SONAR_CYAN.g, ArtPalette.S1_SONAR_CYAN.b, 0.14))
-	ci.draw_arc(pos, r * 1.24, 0.0, TAU, 24, Color(ArtPalette.S1_SONAR_GOLD.r, ArtPalette.S1_SONAR_GOLD.g, ArtPalette.S1_SONAR_GOLD.b, 0.48), 1.6, true)
+	ci.draw_arc(pos, r * 1.24, 0.0, TAU, 24, Color(ArtPalette.S1_SONAR_GOLD.r, ArtPalette.S1_SONAR_GOLD.g, ArtPalette.S1_SONAR_GOLD.b, 0.44), 1.5, true)
 
-	# Swishing forked buddy tail
-	var wag: float = sin(anim_t * 11.0 + pos.y * 0.06) * 4.5
-	var t_base: Vector2 = pos - fwd * (r * 0.72)
-	var t_tip: Vector2 = pos - fwd * (r * 1.58) + right * wag
-	SupercellDraw.draw_outlined_capsule(ci, t_base, t_tip, r * 0.24, ArtPalette.S1_KIN, soft_out, 1.3)
-	for sd in [-1.0, 1.0]:
-		var fin := PackedVector2Array([
-			pos + right * (sd * r * 0.48),
-			pos - fwd * (r * 0.25) + right * (sd * r * 1.18),
-			pos - fwd * (r * 0.62) + right * (sd * r * 0.42),
-		])
-		SupercellDraw.draw_outlined_polygon(ci, fin, Color(ArtPalette.lighten(ArtPalette.S1_KIN, 0.22).r, ArtPalette.lighten(ArtPalette.S1_KIN, 0.22).g, ArtPalette.lighten(ArtPalette.S1_KIN, 0.22).b, 0.78), soft_out, 1.2)
+	# Alive swimming motion with painted _KIN_TEX sprite
+	var sq_wave: float = sin(anim_t * 7.2 + pos.x * 0.06)
+	var target_len: float = 42.0 * (r / 14.5)
+	_draw_textured_swim(ci, _KIN_TEX, pos, rot, target_len, Color(1.0, 1.0, 1.0, 0.98), 1.0 + sq_wave * 0.05, 1.0 - sq_wave * 0.04, true)
 
-	# Main sleek semi-translucent buddy body
-	var body_col: Color = bd.get("color", ArtPalette.S1_KIN)
-	SupercellDraw.draw_outlined_ellipse(ci, pos, r * 1.12, r * 0.86, rot, Color(body_col.r, body_col.g, body_col.b, 0.90), soft_out, 1.5, true)
-	# Golden friendship stripe + soft inner specular sheen
-	ci.draw_line(pos - fwd * (r * 0.35), pos + fwd * (r * 0.20), Color(ArtPalette.S1_SONAR_GOLD.r, ArtPalette.S1_SONAR_GOLD.g, ArtPalette.S1_SONAR_GOLD.b, 0.88), 2.6, true)
-	ci.draw_colored_polygon(SupercellDraw.make_ellipse_points(pos + fwd * (r * 0.14) - right * (r * 0.24), r * 0.44, r * 0.18, 10, rot), Color(1.0, 1.0, 1.0, 0.36))
-
-	# Cute expressive eyes
-	SupercellDraw.draw_cute_eye(ci, pos + fwd * (r * 0.44) + right * (r * 0.34), 3.4, fwd)
-	SupercellDraw.draw_cute_eye(ci, pos + fwd * (r * 0.44) - right * (r * 0.34), 3.4, fwd)
-
-	# Floating tiny ally heart emblem above buddy
-	var heart_p: Vector2 = pos + Vector2(0.0, -r - 9.0 + sin(anim_t * 5.2 + pos.x * 0.05) * 2.4)
+	# Floating tiny ally heart & sparkle above buddy
+	var heart_p: Vector2 = pos + Vector2(0.0, -r - 10.0 + sin(anim_t * 5.2 + pos.x * 0.05) * 2.4)
 	_draw_mini_heart(ci, heart_p, 4.6, Color("#FF7FA8"))
+	var sp_p: Vector2 = heart_p + Vector2(7.5, -3.5)
+	var sp_s: float = 2.6 + 1.0 * sin(anim_t * 6.8 + pos.y * 0.05)
+	ci.draw_circle(sp_p, sp_s, Color(1.0, 0.95, 0.65, 0.72))
 
 	if hp_ratio < 0.98:
-		SupercellDraw.draw_hp_bar(ci, pos + Vector2(0.0, -r - 18.0), 26.0, 4.5, hp_ratio, ArtPalette.TITAN_PRIMARY)
+		SupercellDraw.draw_hp_bar(ci, pos + Vector2(0.0, -r - 20.0), 26.0, 4.5, hp_ratio, ArtPalette.TITAN_PRIMARY)
 
 
 static func _draw_stage1_brood_ally(ci: CanvasItem, ally: Dictionary, fallback_sub: String, anim_t: float) -> void:
@@ -442,44 +452,16 @@ static func _draw_stage1_brood_ally(ci: CanvasItem, ally: Dictionary, fallback_s
 	var r: float = maxf(7.5, float(ally.get("radius", 10.5)))
 	var sub_id: String = String(ally.get("subspecies", fallback_sub))
 	var accent: Color = ArtPalette.get_subspecies_color(sub_id)
-	var fwd: Vector2 = Vector2(cos(rot), sin(rot))
-	var right: Vector2 = Vector2(-fwd.y, fwd.x)
-	var soft_out: Color = ArtPalette.SOFT_OUTLINE_OCEAN
 
-	# Soft protective glow & nimble wiggle tail
+	# Soft protective glow matching subspecies accent
 	ci.draw_circle(pos, r * 1.38, Color(accent.r, accent.g, accent.b, 0.16))
-	var wag: float = sin(anim_t * 14.0 + pos.x * 0.08) * 3.8
-	SupercellDraw.draw_outlined_capsule(ci, pos - fwd * (r * 0.6), pos - fwd * (r * 1.48) + right * wag, r * 0.22, Color(accent.r, accent.g, accent.b, 0.85), soft_out, 1.2)
 
-	# Subspecies mini-silhouette wings/crest
-	if sub_id == "phantom_ray":
-		for sd in [-1.0, 1.0]:
-			var wing := PackedVector2Array([
-				pos + fwd * (r * 0.25),
-				pos - fwd * (r * 0.15) + right * (sd * r * 1.45),
-				pos - fwd * (r * 0.65),
-			])
-			SupercellDraw.draw_outlined_polygon(ci, wing, Color(accent.r, accent.g, accent.b, 0.72), soft_out, 1.2)
-
-	SupercellDraw.draw_outlined_ellipse(ci, pos, r * 1.08, r * 0.88, rot, Color(accent.r, accent.g, accent.b, 0.90), soft_out, 1.4, true)
-	# Miniature subspecies emblem on back
-	match sub_id:
-		"solar_crystal":
-			SupercellDraw.draw_crystal_icon(ci, pos - fwd * (r * 0.12), r * 0.55, ArtPalette.GOLD)
-		"iron_nautilus":
-			ci.draw_arc(pos - fwd * (r * 0.18), r * 0.42, 0.0, TAU * 0.8, 12, ArtPalette.GOLD, 1.8, true)
-		"crimson_shark", "abyss_maw":
-			var fin := PackedVector2Array([
-				pos + fwd * (r * 0.10),
-				pos - fwd * (r * 0.45) + right * (r * 0.30),
-				pos - fwd * (r * 0.45) - right * (r * 0.30),
-			])
-			SupercellDraw.draw_outlined_polygon(ci, fin, ArtPalette.GOLD, soft_out, 1.1)
-		_:
-			ci.draw_circle(pos - fwd * (r * 0.16), r * 0.26, ArtPalette.lighten(accent, 0.45))
-
-	SupercellDraw.draw_cute_eye(ci, pos + fwd * (r * 0.38) + right * (r * 0.34), 2.7, fwd)
-	SupercellDraw.draw_cute_eye(ci, pos + fwd * (r * 0.38) - right * (r * 0.34), 2.7, fwd)
+	# Painted _KIN_TEX scaled smaller and gently tinted with subspecies accent
+	var sq_wave: float = sin(anim_t * 8.4 + pos.y * 0.08)
+	var target_len: float = 28.0 * (r / 10.5)
+	var tint: Color = Color.WHITE.lerp(accent, 0.28)
+	tint.a = 0.96
+	_draw_textured_swim(ci, _KIN_TEX, pos, rot, target_len, tint, 1.0 + sq_wave * 0.055, 1.0 - sq_wave * 0.045, true)
 
 
 static func _draw_mini_heart(ci: CanvasItem, center: Vector2, sz: float, col: Color) -> void:
@@ -508,20 +490,29 @@ static func _draw_stage1_spore(
 	rot: float,
 	traits: Dictionary,
 	anim_t: float,
-	s: float
+	s: float,
+	locked_silhouette: bool = false
 ) -> void:
 	var fwd: Vector2 = Vector2(cos(rot), sin(rot))
 	var right: Vector2 = Vector2(-fwd.y, fwd.x)
-	var r: float = 18.0 * s
-	var wobble: float = sin(anim_t * 6.5) * 0.06
-	var loco: String = String(traits.get("locomotion", ""))
-	var body_t: String = String(traits.get("body", ""))
 	var ocean_tier: int = clampi(int(traits.get("ocean_tier", 0)), 0, 4)
 	var metabolism: String = String(traits.get("metabolism", ""))
 	var subspecies: String = String(traits.get("subspecies", ""))
 	var in_kelp_stealth: bool = bool(traits.get("in_kelp_stealth", false))
 	var in_sunbeam: bool = bool(traits.get("in_sunbeam", false))
 	var bio_energy: float = float(traits.get("bio_energy", 0.0))
+
+	# Silhouette preview mode for locked codex cards
+	if locked_silhouette:
+		var sil_len: float = 66.0 * s
+		_draw_textured_swim(ci, _HERO_CELL_TEX, pos, rot, sil_len, Color(0.08, 0.16, 0.28, 0.85), 1.0, 1.0, true)
+		return
+
+	var r: float = 18.0 * s
+	var tier_scale: float = 0.88 + float(ocean_tier) * 0.085
+	var target_len: float = 66.0 * s * tier_scale
+	var body_rx: float = r * (1.06 + float(ocean_tier) * 0.06)
+	var body_ry: float = r * (0.82 + float(ocean_tier) * 0.035)
 
 	var organs_raw = traits.get("organs", [])
 	var has_jaws: bool = false
@@ -555,426 +546,165 @@ static func _draw_stage1_spore(
 				"organ_electric":
 					has_electric = true
 
-	var alpha_mul: float = 0.54 if in_kelp_stealth else 1.0
+	var alpha_mul: float = 0.58 if in_kelp_stealth else 1.0
 	var out_col: Color = Color(ArtPalette.SOFT_OUTLINE_OCEAN.r, ArtPalette.SOFT_OUTLINE_OCEAN.g, ArtPalette.SOFT_OUTLINE_OCEAN.b, ArtPalette.SOFT_OUTLINE_OCEAN.a * alpha_mul)
 
-	# Environmental halos behind organism (Kelp Stealth / Sunbeam Photosynthesis / Bio-Energy / Tier 4 Sovereign)
+	# 1. Soft environmental rim auras behind hero sprite
 	if in_kelp_stealth:
-		var st_r: float = r * (1.52 + sin(anim_t * 4.5) * 0.06)
-		ci.draw_circle(pos, st_r, Color(ArtPalette.S1_KELP_HALO.r, ArtPalette.S1_KELP_HALO.g, ArtPalette.S1_KELP_HALO.b, 0.16))
-		SupercellDraw.draw_dashed_circle(ci, pos, st_r, Color(ArtPalette.S1_KELP_LIGHT.r, ArtPalette.S1_KELP_LIGHT.g, ArtPalette.S1_KELP_LIGHT.b, 0.65), 2.4 * s, 10, anim_t * 0.9)
-		for lf in range(4):
-			var la: float = anim_t * 1.4 + float(lf) * PI * 0.5
-			var lp: Vector2 = pos + Vector2(cos(la), sin(la)) * (st_r * 0.92)
-			SupercellDraw.draw_outlined_ellipse(ci, lp, 5.5 * s, 2.8 * s, la + 0.6, ArtPalette.S1_KELP_LIGHT, out_col, 1.2 * s, false)
+		var st_r: float = r * (1.58 + sin(anim_t * 4.5) * 0.06)
+		ci.draw_circle(pos, st_r, Color(0.24, 0.86, 0.62, 0.14))
+		ci.draw_arc(pos, st_r, 0.0, TAU, 32, Color(0.56, 1.0, 0.78, 0.42), 1.8 * s, true)
 
 	if in_sunbeam:
-		var sb_r: float = r * (1.44 + sin(anim_t * 5.8) * 0.08)
-		ci.draw_circle(pos, sb_r, Color(ArtPalette.S1_SUNBEAM_GOLD.r, ArtPalette.S1_SUNBEAM_GOLD.g, ArtPalette.S1_SUNBEAM_GOLD.b, 0.22))
-		ci.draw_arc(pos, sb_r, 0.0, TAU, 28, Color(1.0, 0.96, 0.58, 0.72), 2.4 * s, true)
+		var sb_r: float = r * (1.52 + sin(anim_t * 5.6) * 0.07)
+		ci.draw_circle(pos, sb_r, Color(1.0, 0.92, 0.52, 0.18))
+		ci.draw_arc(pos, sb_r, 0.0, TAU, 32, Color(1.0, 0.96, 0.66, 0.56), 2.0 * s, true)
+
+	if ocean_tier >= 3:
+		var reg_r: float = r * (1.58 + float(ocean_tier - 3) * 0.16 + sin(anim_t * 3.8) * 0.05)
+		ci.draw_circle(pos, reg_r, Color(0.45, 0.96, 1.0, 0.12 * alpha_mul))
+		ci.draw_circle(pos, reg_r * 0.86, Color(1.0, 0.90, 0.46, 0.10 * alpha_mul))
 
 	if bio_energy > 4.0:
 		var bio_ratio: float = clampf(bio_energy / 100.0, 0.0, 1.0)
-		SupercellDraw.draw_ring_arc(ci, pos, r * 1.38, bio_ratio, ArtPalette.QUANTUM_PRIMARY, 2.8 * s, Color(0.0, 0.0, 0.0, 0.0))
+		SupercellDraw.draw_ring_arc(ci, pos, r * 1.44, bio_ratio, ArtPalette.QUANTUM_PRIMARY, 2.2 * s, Color(0.0, 0.0, 0.0, 0.0))
 
-	if ocean_tier >= 4:
-		ci.draw_circle(pos, r * 1.66, Color(ArtPalette.GOLD.r, ArtPalette.GOLD.g, ArtPalette.GOLD.b, 0.14 * alpha_mul))
-
-	# Organ Vision subtle rotating sonar radar ring
+	# Organ Vision delicate sonar radar ring
 	if has_vision:
-		SupercellDraw.draw_dashed_circle(ci, pos, r * 1.56, Color(ArtPalette.S1_SONAR_CYAN.r, ArtPalette.S1_SONAR_CYAN.g, ArtPalette.S1_SONAR_CYAN.b, 0.42 * alpha_mul), 1.8 * s, 14, anim_t * 1.2)
+		SupercellDraw.draw_dashed_circle(ci, pos, r * 1.64, Color(ArtPalette.S1_SONAR_CYAN.r, ArtPalette.S1_SONAR_CYAN.g, ArtPalette.S1_SONAR_CYAN.b, 0.36 * alpha_mul), 1.5 * s, 14, anim_t * 1.2)
 
-	# Soft underwater drop shadow
-	SupercellDraw.draw_shadow_ellipse(ci, pos + Vector2(0.0, r * 0.95), r * 1.02, r * 0.42, 0.22 * alpha_mul)
-
-	# Resolve base membrane color from metabolism, subspecies, and legacy traits
-	var fill_col: Color = Color("#2DE1E8")
-	match metabolism:
-		"heterotroph":
-			fill_col = Color("#FF636E")
-		"autotroph":
-			fill_col = Color("#34E89E")
-		"mixotroph":
-			fill_col = Color("#2CE6F2").lerp(ArtPalette.QUANTUM_VIOLET, 0.24)
-		_:
-			if loco == "whip_tail" or body_t == "spike_fangs":
-				fill_col = Color("#48E5C2").lerp(ArtPalette.APEX_PRIMARY, 0.28)
-			elif loco == "gel_fin" or body_t == "shell_carapace":
-				fill_col = Color("#3EE896")
-			elif loco == "ion_cilia" or body_t == "ion_flagella":
-				fill_col = Color("#24E0F5")
-
-	var sub_col: Color = ArtPalette.get_subspecies_color(subspecies)
-	if not subspecies.is_empty():
-		fill_col = fill_col.lerp(sub_col, 0.48)
-	fill_col.a = alpha_mul
-
-	# Organ Streamline slipstream wake trails behind flanks
+	# Organ Streamline subtle slipstream wake ribbons
 	if has_streamline:
 		for sd in [-1.0, 1.0]:
 			var wake := PackedVector2Array()
 			for k in range(5):
 				var fk: float = float(k) / 4.0
-				var wave: float = sin(anim_t * 13.0 - fk * 4.0 + sd) * (2.6 * s)
-				wake.append(pos - fwd * (r * (0.2 + fk * 1.75)) + right * (sd * r * (0.88 - fk * 0.26) + wave))
-			ci.draw_polyline(wake, Color(0.75, 0.99, 1.0, 0.56 * alpha_mul), 2.4 * s, true)
+				var wave: float = sin(anim_t * 13.0 - fk * 4.0 + sd) * (2.4 * s)
+				wake.append(pos - fwd * (r * (0.25 + fk * 1.80)) + right * (sd * r * (0.86 - fk * 0.24) + wave))
+			ci.draw_polyline(wake, Color(0.78, 0.99, 1.0, 0.44 * alpha_mul), 1.8 * s, true)
 
-	# Autotroph trailing algae tendrils behind rear
-	if metabolism == "autotroph":
-		for td in [-0.45, 0.0, 0.45]:
-			var al_pts := PackedVector2Array()
-			for k in range(5):
-				var fk: float = float(k) / 4.0
-				var sway: float = sin(anim_t * 7.5 + td * 3.0 - fk * 3.6) * (5.0 * s * fk)
-				al_pts.append(pos - fwd * (r * (0.72 + fk * 1.05)) + right * (td * r * 0.85 + sway))
-			var al_c := Color(ArtPalette.S1_KELP_LIGHT.r, ArtPalette.S1_KELP_LIGHT.g, ArtPalette.S1_KELP_LIGHT.b, 0.88 * alpha_mul)
-			ci.draw_polyline(al_pts, out_col, 4.4 * s, true)
-			ci.draw_polyline(al_pts, al_c, 2.4 * s, true)
-
-	# Subspecies Phantom Ray wide sweeping translucent manta wingfins
-	if subspecies == "phantom_ray":
-		var wing_flap: float = sin(anim_t * 6.5) * 0.16
-		for sd in [-1.0, 1.0]:
-			var wdir: Vector2 = (right * sd - fwd * 0.12).normalized().rotated(wing_flap * sd)
-			var wing := PackedVector2Array([
-				pos + fwd * (r * 0.52) + right * (sd * r * 0.35),
-				pos + wdir * (r * 1.85),
-				pos - fwd * (r * 0.65) + right * (sd * r * 0.92),
-				pos - fwd * (r * 0.58) + right * (sd * r * 0.28),
-			])
-			var wc := Color(sub_col.r, sub_col.g, sub_col.b, 0.78 * alpha_mul)
-			SupercellDraw.draw_outlined_polygon(ci, wing, wc, out_col, 2.4 * s)
-
-	# Organ Jets: twin hydro-jet thruster pods + bubbling jet streams!
+	# Organ Jets shimmering hydro-jet bubble trail behind flanks
 	if has_jets:
 		for sd in [-1.0, 1.0]:
-			var pod: Vector2 = pos - fwd * (r * 0.55) + right * (sd * r * 0.88)
-			var jet_col := Color(ArtPalette.S1_CURRENT_FLOW.r, ArtPalette.S1_CURRENT_FLOW.g, ArtPalette.S1_CURRENT_FLOW.b, 0.72 * alpha_mul)
+			var pod: Vector2 = pos - fwd * (r * 0.65) + right * (sd * r * 0.72)
 			for b_i in range(3):
-				var bp: float = fmod(anim_t * 2.4 + float(b_i) * 0.33 + (0.15 if sd > 0.0 else 0.0), 1.0)
-				var bpos: Vector2 = pod - fwd * (r * (0.42 + bp * 1.25)) + right * (sin(anim_t * 14.0 + float(b_i)) * 2.5 * s)
-				ci.draw_circle(bpos, (4.2 - bp * 2.2) * s, Color(jet_col.r, jet_col.g, jet_col.b, (1.0 - bp) * 0.78 * alpha_mul))
-			var pod_c := Color(ArtPalette.BTN_BLUE.r, ArtPalette.BTN_BLUE.g, ArtPalette.BTN_BLUE.b, alpha_mul)
-			SupercellDraw.draw_outlined_capsule(ci, pod + fwd * (r * 0.28), pod - fwd * (r * 0.34), 4.8 * s, pod_c, out_col, 2.0 * s)
+				var bp: float = fmod(anim_t * 2.5 + float(b_i) * 0.33 + (0.15 if sd > 0.0 else 0.0), 1.0)
+				var bpos: Vector2 = pod - fwd * (r * (0.38 + bp * 1.35)) + right * (sin(anim_t * 14.0 + float(b_i)) * 2.4 * s)
+				var br: float = (3.8 - bp * 2.0) * s
+				ci.draw_circle(bpos, br, Color(0.74, 0.98, 1.0, (1.0 - bp) * 0.52 * alpha_mul))
+				ci.draw_arc(bpos, br, 0.0, TAU, 10, Color(1.0, 1.0, 1.0, (1.0 - bp) * 0.62 * alpha_mul), 0.9 * s, true)
 
-	# Tail & side fins evolving across ocean_tier (0..4) + legacy locomotion support
-	var tail_wave: float = sin(anim_t * (10.5 - float(ocean_tier) * 0.7)) * (5.2 * s)
-	if loco == "whip_tail":
-		var whip_pts := PackedVector2Array()
-		for k in range(8):
-			var t: float = float(k) / 7.0
-			var wave: float = sin(anim_t * 12.0 - t * 5.2) * (6.5 * s * t)
-			whip_pts.append(pos - fwd * (r * 0.72 + t * 26.0 * s) + right * wave)
-		ci.draw_polyline(whip_pts, out_col, 7.5 * s, true)
-		ci.draw_polyline(whip_pts, Color(ArtPalette.APEX_PRIMARY.r, ArtPalette.APEX_PRIMARY.g, ArtPalette.APEX_PRIMARY.b, alpha_mul), 4.5 * s, true)
-		ci.draw_circle(whip_pts[whip_pts.size() - 1], 3.5 * s, Color(ArtPalette.APEX_GOLD.r, ArtPalette.APEX_GOLD.g, ArtPalette.APEX_GOLD.b, alpha_mul))
-	elif loco == "gel_fin":
-		var flap: float = sin(anim_t * 8.0) * 0.28
-		for side_sign in [-1.0, 1.0]:
-			var fin_dir: Vector2 = (right * side_sign - fwd * 0.35).normalized().rotated(flap * side_sign)
-			var fc: Vector2 = pos + fin_dir * (r * 0.95)
-			SupercellDraw.draw_outlined_ellipse(ci, fc, 11.0 * s, 6.2 * s, fin_dir.angle(), Color(0.24, 0.90, 0.56, 0.85 * alpha_mul), out_col, 2.2 * s, true)
-	elif loco == "ion_cilia":
-		ci.draw_circle(pos, r * 1.38, Color(0.0, 0.86, 0.92, 0.16 * alpha_mul))
-		for i in range(12):
-			var ca: float = rot + TAU * float(i) / 12.0 + sin(anim_t * 10.0 + float(i)) * 0.12
-			var d: Vector2 = Vector2(cos(ca), sin(ca))
-			ci.draw_line(pos + d * (r * 0.95), pos + d * (r * 1.48), Color(ArtPalette.QUANTUM_PRIMARY.r, ArtPalette.QUANTUM_PRIMARY.g, ArtPalette.QUANTUM_PRIMARY.b, alpha_mul), 2.4 * s, true)
-			ci.draw_circle(pos + d * (r * 1.50), 2.0 * s, Color(0.85, 1.0, 1.0, 0.9 * alpha_mul))
-	else:
-		# Tier-evolved aquatic tail & pectoral fins
-		var fin_col: Color = ArtPalette.lighten(fill_col, 0.18)
-		fin_col.a = alpha_mul
-		if ocean_tier == 0:
-			# Tier 0: Cute tiny translucent bacterium wiggle flagellum
-			var t0: Vector2 = pos - fwd * (r * 0.78)
-			var t1: Vector2 = pos - fwd * (r * 1.55) + right * tail_wave
-			SupercellDraw.draw_outlined_capsule(ci, t0, t1, 3.0 * s, fin_col, out_col, 2.0 * s)
-		elif ocean_tier == 1:
-			# Tier 1: Multicellular swimmer with twin fluttering side finlets & nimble tail
-			var flap1: float = sin(anim_t * 9.0) * 0.24
-			for sd in [-1.0, 1.0]:
-				var fdir: Vector2 = (right * sd - fwd * 0.35).normalized().rotated(flap1 * sd)
-				SupercellDraw.draw_outlined_ellipse(ci, pos + fdir * (r * 0.92), 8.2 * s, 4.4 * s, fdir.angle(), fin_col, out_col, 2.0 * s, true)
-			var t0: Vector2 = pos - fwd * (r * 0.80)
-			var t1: Vector2 = pos - fwd * (r * 1.72) + right * (tail_wave * 1.2)
-			SupercellDraw.draw_outlined_capsule(ci, t0, t1, 3.8 * s, fin_col, out_col, 2.0 * s)
-		else:
-			# Tier 2..4: Muscular swimmer / reef predator / crowned deep sovereign
-			var flap2: float = sin(anim_t * 7.2) * 0.20
-			var fin_scale: float = 1.0 + float(ocean_tier - 2) * 0.22
-			for sd in [-1.0, 1.0]:
-				var ftip: Vector2 = pos - fwd * (r * 0.35) + right * (sd * r * (1.28 * fin_scale)) + fwd * (sin(flap2) * r * 0.22 * sd)
-				var pfin := PackedVector2Array([
-					pos + fwd * (r * 0.24) + right * (sd * r * 0.45),
-					ftip,
-					pos - fwd * (r * 0.56) + right * (sd * r * 0.48),
-				])
-				SupercellDraw.draw_outlined_polygon(ci, pfin, fin_col, out_col, 2.4 * s)
-
-			# Segmented muscular tail peduncle + crescent caudal fluke
-			var tail_len: float = r * (1.35 + float(ocean_tier - 2) * 0.28)
-			var t_mid: Vector2 = pos - fwd * (r * 0.92) + right * (tail_wave * 0.45)
-			var t_end: Vector2 = pos - fwd * (r * 0.72 + tail_len) + right * (tail_wave * 1.35)
-			SupercellDraw.draw_outlined_capsule(ci, pos - fwd * (r * 0.55), t_mid, r * (0.42 + float(ocean_tier - 2) * 0.04), fill_col, out_col, 2.4 * s)
-			SupercellDraw.draw_outlined_capsule(ci, t_mid, t_end, r * 0.26, fill_col, out_col, 2.2 * s)
-			var fluke_w: float = r * (0.68 + float(ocean_tier - 2) * 0.22) * (1.22 if has_jets else 1.0)
-			var fluke_col: Color = ArtPalette.GOLD if ocean_tier >= 4 else fin_col
-			fluke_col.a = alpha_mul
-			for sd in [-1.0, 1.0]:
-				var lobe := PackedVector2Array([
-					t_end + fwd * (r * 0.14),
-					t_end - fwd * (r * 0.55) + right * (sd * fluke_w),
-					t_end - fwd * (r * 0.24) + right * (sd * fluke_w * 0.28),
-				])
-				SupercellDraw.draw_outlined_polygon(ci, lobe, fluke_col, out_col, 2.2 * s)
-
-	# Organ Spines: radial sharp bone/venom quills around body
+	# Organ Spines sleek translucent glass quills projecting subtly from flanks
 	if has_spines:
-		var spine_c: Color = Color(ArtPalette.APEX_GOLD.r, ArtPalette.APEX_GOLD.g, ArtPalette.APEX_GOLD.b, alpha_mul)
-		var angles: Array[float] = [-2.35, -1.75, -1.15, 1.15, 1.75, 2.35]
+		var spine_fill := Color(0.86, 0.98, 1.0, 0.62 * alpha_mul)
+		var spine_edge := Color(0.55, 0.90, 0.96, 0.85 * alpha_mul)
+		var angles: Array[float] = [-2.25, -1.65, -1.10, 1.10, 1.65, 2.25]
 		for sa_off in angles:
 			var sa: float = rot + sa_off
 			var sdir := Vector2(cos(sa), sin(sa))
 			var sperp := Vector2(-sdir.y, sdir.x)
 			var quill := PackedVector2Array([
-				pos + sdir * (r * 0.72) - sperp * (3.6 * s),
+				pos + sdir * (r * 0.68) - sperp * (2.6 * s),
 				pos + sdir * (r * 1.48),
-				pos + sdir * (r * 0.72) + sperp * (3.6 * s),
+				pos + sdir * (r * 0.68) + sperp * (2.6 * s),
 			])
-			SupercellDraw.draw_outlined_polygon(ci, quill, spine_c, out_col, 1.9 * s)
+			SupercellDraw.draw_outlined_polygon(ci, quill, spine_fill, spine_edge, 1.1 * s)
 
-	# Organ Jaws: animated snapping serrated predator jaws at front!
+	# Organ Jaws luminous front fangs
 	if has_jaws:
-		var chomp: float = absf(sin(anim_t * 10.5)) * 0.24
-		var jaw_c := Color(1.0, 0.97, 0.92, alpha_mul)
+		var chomp: float = absf(sin(anim_t * 10.5)) * 0.22
+		var jaw_fill := Color(0.98, 1.0, 0.96, 0.82 * alpha_mul)
+		var jaw_edge := Color(0.42, 0.86, 0.92, 0.78 * alpha_mul)
 		for sd in [-1.0, 1.0]:
-			var jbase: Vector2 = pos + fwd * (r * 0.86) + right * (sd * r * (0.34 + chomp * 0.45))
-			var fang_main := PackedVector2Array([
-				jbase - right * (sd * 4.0 * s),
-				jbase + fwd * (11.5 * s) - right * (sd * (2.6 - chomp * 5.0) * s),
-				jbase + right * (sd * 3.8 * s),
+			var jbase: Vector2 = pos + fwd * (body_rx * 0.92) + right * (sd * r * (0.28 + chomp * 0.36))
+			var fang := PackedVector2Array([
+				jbase - right * (sd * 2.8 * s),
+				jbase + fwd * (10.5 * s) - right * (sd * (2.2 - chomp * 4.0) * s),
+				jbase + right * (sd * 2.6 * s),
 			])
-			SupercellDraw.draw_outlined_polygon(ci, fang_main, jaw_c, out_col, 2.0 * s)
-			# Secondary inner serrated tooth
-			var tooth_p: Vector2 = jbase + fwd * (3.5 * s) - right * (sd * 3.2 * s)
-			var tooth := PackedVector2Array([
-				tooth_p - fwd * (2.2 * s),
-				tooth_p + fwd * (5.2 * s) - right * (sd * 2.4 * s),
-				tooth_p + right * (sd * 2.2 * s),
-			])
-			SupercellDraw.draw_outlined_polygon(ci, tooth, jaw_c, out_col, 1.4 * s)
+			SupercellDraw.draw_outlined_polygon(ci, fang, jaw_fill, jaw_edge, 1.2 * s)
 
-	# Main semi-translucent glass-like body silhouette (evolves with ocean_tier and organ_streamline)
-	var body_rx: float = r * (1.04 + float(ocean_tier) * 0.065 + wobble)
-	var body_ry: float = r * (0.94 - float(ocean_tier) * 0.015 - wobble)
-	if has_streamline:
-		body_rx *= 1.14
-		body_ry *= 0.86
-
-	# Soft bioluminescent outer membrane halo
-	var halo_pts: PackedVector2Array = SupercellDraw.make_ellipse_points(pos, body_rx * 1.14, body_ry * 1.14, 24, rot)
-	ci.draw_colored_polygon(halo_pts, Color(fill_col.r, fill_col.g, fill_col.b, 0.16 * alpha_mul))
-
-	# Organ Poison: translucent glowing emerald-lime venom glands along flanks + drifting spore bubbles!
-	if has_poison:
-		var p_col := Color(ArtPalette.POISON_GREEN.r, ArtPalette.POISON_GREEN.g, ArtPalette.POISON_GREEN.b, 0.72 * alpha_mul)
-		var p_glow := Color(ArtPalette.POISON_GREEN.r, ArtPalette.POISON_GREEN.g, ArtPalette.POISON_GREEN.b, 0.24 * alpha_mul)
-		for sd in [-1.0, 1.0]:
-			for g_i in range(2):
-				var g_pos: Vector2 = pos - fwd * (r * (0.14 + float(g_i) * 0.42)) + right * (sd * body_ry * (0.90 - float(g_i) * 0.12))
-				var g_r: float = (4.6 - float(g_i) * 0.7) * s * (0.92 + 0.10 * sin(anim_t * 5.2 + float(g_i) * 1.4 + sd))
-				ci.draw_circle(g_pos, g_r * 1.65, p_glow)
-				SupercellDraw.draw_outlined_circle(ci, g_pos, g_r, p_col, out_col, 1.2 * s, true)
-				# Drifting faint toxic spore bubble
-				var bp: float = fmod(anim_t * 0.85 + float(g_i) * 0.45 + (0.25 if sd > 0.0 else 0.0), 1.0)
-				var bpos: Vector2 = g_pos - fwd * (bp * 16.0 * s) + right * (sd * sin(bp * PI) * 8.0 * s)
-				ci.draw_circle(bpos, (2.8 - bp * 1.4) * s, Color(ArtPalette.POISON_GREEN.r, ArtPalette.POISON_GREEN.g, ArtPalette.POISON_GREEN.b, (1.0 - bp) * 0.62 * alpha_mul))
-
-	# Organ Electric: bright electric cyan-white plasma prongs & crackling arcs along body sides!
-	if has_electric:
-		var e_col := Color(ArtPalette.ELECTRIC_CYAN.r, ArtPalette.ELECTRIC_CYAN.g, ArtPalette.ELECTRIC_CYAN.b, 0.90 * alpha_mul)
-		var e_glow := Color(ArtPalette.ELECTRIC_CYAN.r, ArtPalette.ELECTRIC_CYAN.g, ArtPalette.ELECTRIC_CYAN.b, 0.28 * alpha_mul)
-		for sd in [-1.0, 1.0]:
-			var prong_base: Vector2 = pos + fwd * (body_rx * 0.18) + right * (sd * body_ry * 0.78)
-			var prong_tip: Vector2 = pos + fwd * (body_rx * 0.56) + right * (sd * body_ry * 1.26)
-			SupercellDraw.draw_outlined_capsule(ci, prong_base, prong_tip, 2.8 * s, Color("#E0FCFF"), out_col, 1.1 * s)
-			ci.draw_circle(prong_tip, 5.2 * s, e_glow)
-			ci.draw_circle(prong_tip, 2.2 * s, Color(1.0, 1.0, 1.0, 0.92 * alpha_mul))
-			# Crackling arc back along flank
-			var arc_mid: Vector2 = pos - fwd * (body_rx * 0.10) + right * (sd * body_ry * (1.22 + sin(anim_t * 28.0 + sd * 2.1) * 0.16))
-			var arc_end: Vector2 = pos - fwd * (body_rx * 0.42) + right * (sd * body_ry * 0.92)
-			var arc_pts := PackedVector2Array([prong_tip, arc_mid, arc_end])
-			ci.draw_polyline(arc_pts, e_glow, 5.2 * s, true)
-			ci.draw_polyline(arc_pts, e_col, 2.0 * s, true)
-			ci.draw_polyline(arc_pts, Color(1.0, 1.0, 1.0, 0.85 * alpha_mul), 1.0 * s, true)
-
-	# Delicate tinted glass membrane body (1.6px outline instead of heavy black stroke)
-	var body_glass := Color(fill_col.r, fill_col.g, fill_col.b, 0.86 * alpha_mul)
-	SupercellDraw.draw_outlined_ellipse(ci, pos, body_rx, body_ry, rot, body_glass, out_col, (1.5 + float(ocean_tier) * 0.12) * s, true)
-	# Luminous rim-lit inner bevel & curved top specular glass sheen
-	var inner_glow_pts: PackedVector2Array = SupercellDraw.make_ellipse_points(pos, body_rx * 0.92, body_ry * 0.90, 22, rot)
-	inner_glow_pts.append(inner_glow_pts[0])
-	ci.draw_polyline(inner_glow_pts, Color(1.0, 1.0, 1.0, 0.24 * alpha_mul), 1.3 * s, true)
-	var shine_pts: PackedVector2Array = SupercellDraw.make_ellipse_points(pos + fwd * (body_rx * 0.18) - right * (body_ry * 0.30), body_rx * 0.48, body_ry * 0.20, 12, rot)
-	ci.draw_colored_polygon(shine_pts, Color(1.0, 1.0, 1.0, 0.38 * alpha_mul))
-
-	# Tier 3 & 4 dorsal ridge & armored shoulder highlights
-	if ocean_tier >= 3:
-		var ridge_col: Color = ArtPalette.GOLD if ocean_tier >= 4 else ArtPalette.lighten(fill_col, 0.28)
-		ridge_col.a = 0.88 * alpha_mul
-		var ridge := PackedVector2Array([
-			pos + fwd * (body_rx * 0.45),
-			pos - fwd * (body_rx * 0.15) + right * (body_ry * 0.24),
-			pos - fwd * (body_rx * 0.72),
-			pos - fwd * (body_rx * 0.15) - right * (body_ry * 0.24),
-		])
-		SupercellDraw.draw_outlined_polygon(ci, ridge, ridge_col, out_col, 1.4 * s)
-
-	# Metabolism internal / flank visual signifiers
+	# 2. Compute harmonious luminous tint for metabolism / subspecies (keeps pearlescent sprite bright!)
+	var tint := Color.WHITE
 	match metabolism:
 		"heterotroph":
-			# Bold crimson predatory muscle striations
-			var m_col := Color(ArtPalette.APEX_DARK.r, ArtPalette.APEX_DARK.g, ArtPalette.APEX_DARK.b, 0.68 * alpha_mul)
-			for k in range(3):
-				var off_f: float = (0.18 - float(k) * 0.28) * body_rx
-				var chev := PackedVector2Array([
-					pos + fwd * (off_f - 4.0 * s) + right * (body_ry * 0.56),
-					pos + fwd * (off_f + 4.5 * s),
-					pos + fwd * (off_f - 4.0 * s) - right * (body_ry * 0.56),
-				])
-				ci.draw_polyline(chev, m_col, 2.8 * s, true)
+			tint = tint.lerp(Color(1.0, 0.84, 0.84), 0.36)
 		"autotroph":
-			# Glowing golden-green chloroplasts inside translucent cell
-			var ch_col := Color(0.68, 1.0, 0.58, 0.85 * alpha_mul)
-			for c_i in range(4):
-				var ca: float = rot + float(c_i) * PI * 0.5 + 0.4
-				var cp: Vector2 = pos + Vector2(cos(ca) * body_rx * 0.36, sin(ca) * body_ry * 0.40) - fwd * (r * 0.12)
-				ci.draw_circle(cp, 3.6 * s, Color(0.10, 0.55, 0.30, 0.75 * alpha_mul))
-				ci.draw_circle(cp, 2.2 * s, ch_col)
+			tint = tint.lerp(Color(0.84, 1.0, 0.88), 0.36)
 		"mixotroph":
-			# Bioluminescent cyan-violet symbiotic orbs glowing with bio_energy
-			var glow_scale: float = 0.85 + clampf(bio_energy / 100.0, 0.0, 1.0) * 0.45
-			for o_i in range(3):
-				var oa: float = anim_t * 2.2 + float(o_i) * TAU / 3.0
-				var op: Vector2 = pos + Vector2(cos(oa) * body_rx * 0.44, sin(oa) * body_ry * 0.44) - fwd * (r * 0.10)
-				var oc: Color = ArtPalette.QUANTUM_PRIMARY if (o_i % 2 == 0) else ArtPalette.QUANTUM_VIOLET
-				oc.a = 0.90 * alpha_mul
-				ci.draw_circle(op, 4.6 * s * glow_scale, Color(oc.r, oc.g, oc.b, 0.35 * alpha_mul))
-				ci.draw_circle(op, 2.7 * s * glow_scale, oc)
-				ci.draw_circle(op, 1.2 * s, Color(1.0, 1.0, 1.0, 0.9 * alpha_mul))
-		_:
-			# Classic glowing nucleus
-			var nuc_col: Color = ArtPalette.GOLD
-			if loco == "whip_tail":
-				nuc_col = ArtPalette.APEX_GOLD
-			elif loco == "gel_fin":
-				nuc_col = ArtPalette.TITAN_PRIMARY
-			elif loco == "ion_cilia":
-				nuc_col = ArtPalette.QUANTUM_VIOLET
-			ci.draw_circle(pos - fwd * (r * 0.22), r * 0.36, Color(nuc_col.r, nuc_col.g, nuc_col.b, 0.55 * alpha_mul))
-			ci.draw_circle(pos - fwd * (r * 0.22), r * 0.20, ArtPalette.lighten(nuc_col, 0.45))
+			tint = tint.lerp(Color(0.88, 0.92, 1.0), 0.34)
 
-	# Organ Scales: layered shimmering hexagonal armor plates on back
+	if not subspecies.is_empty():
+		var sub_col: Color = ArtPalette.get_subspecies_color(subspecies)
+		var bright_sub: Color = sub_col.lerp(Color.WHITE, 0.56)
+		tint = tint.lerp(bright_sub, 0.32)
+
+	if in_kelp_stealth:
+		tint = tint.lerp(Color(0.76, 1.0, 0.90), 0.25)
+	elif in_sunbeam:
+		tint = tint.lerp(Color(1.0, 0.97, 0.82), 0.24)
+	tint.a = alpha_mul
+
+	# 3. Soft underwater drop shadow + Hero painted cell sprite with alive swimming squash/stretch
+	SupercellDraw.draw_shadow_ellipse(ci, pos + Vector2(0.0, body_ry * 0.95), body_rx * 0.96, body_ry * 0.38, 0.16 * alpha_mul)
+	var squash_x: float = 1.0 + sin(anim_t * 6.0) * 0.045
+	var squash_y: float = 1.0 - sin(anim_t * 6.0) * 0.04
+	if has_streamline:
+		squash_x *= 1.06
+		squash_y *= 0.94
+	_draw_textured_swim(ci, _HERO_CELL_TEX, pos, rot, target_len, tint, squash_x, squash_y, true)
+
+	# 4. Crisp delicate overlays on top of equipped organs
+	# Organ Scales: translucent hexagonal energy sheen
 	if has_scales:
-		var scale_c := Color(ArtPalette.TITAN_STEEL.r, ArtPalette.TITAN_STEEL.g, ArtPalette.TITAN_STEEL.b, 0.92 * alpha_mul)
-		var scale_hi := Color(ArtPalette.S1_SUNLIT_EMERALD.r, ArtPalette.S1_SUNLIT_EMERALD.g, ArtPalette.S1_SUNLIT_EMERALD.b, 0.85 * alpha_mul)
-		for row in range(2):
-			var sc_pos: Vector2 = pos - fwd * (r * (0.04 + float(row) * 0.36))
-			var hex: PackedVector2Array = SupercellDraw.make_regular_polygon(sc_pos, r * (0.48 - float(row) * 0.08), 6, rot)
-			SupercellDraw.draw_outlined_polygon(ci, hex, scale_c if row == 0 else scale_hi, out_col, 1.8 * s)
+		var hex: PackedVector2Array = SupercellDraw.make_regular_polygon(pos, r * 0.92, 6, rot)
+		hex.append(hex[0])
+		ci.draw_colored_polygon(SupercellDraw.make_regular_polygon(pos, r * 0.92, 6, rot), Color(0.56, 0.98, 0.94, 0.10 * alpha_mul))
+		ci.draw_polyline(hex, Color(0.76, 1.0, 0.96, 0.50 * alpha_mul), 1.4 * s, true)
 
-	# Organ Nerves: pulsing electric neural synapses visible inside body
-	if has_nerves:
-		var pulse_n: float = 0.65 + 0.35 * sin(anim_t * 14.0)
-		var n_col := Color(0.55, 0.98, 1.0, 0.90 * pulse_n * alpha_mul)
-		var n_spine0: Vector2 = pos + fwd * (body_rx * 0.35)
-		var n_spine1: Vector2 = pos - fwd * (body_rx * 0.58)
-		ci.draw_line(n_spine0, n_spine1, n_col, 2.2 * s, true)
-		for k in range(3):
-			var frac: float = float(k) / 2.0
-			var np: Vector2 = n_spine0.lerp(n_spine1, frac)
-			var branch_len: float = body_ry * (0.52 - frac * 0.14)
-			ci.draw_line(np, np + right * branch_len, n_col, 1.6 * s, true)
-			ci.draw_line(np, np - right * branch_len, n_col, 1.6 * s, true)
-			ci.draw_circle(np, 2.4 * s, Color(ArtPalette.GOLD.r, ArtPalette.GOLD.g, ArtPalette.GOLD.b, pulse_n * alpha_mul))
-
-	# Subspecies iconic markings & specialized anatomy!
-	match subspecies:
-		"luminous_eel":
-			var z_col := Color(ArtPalette.S1_SONAR_GOLD.r, ArtPalette.S1_SONAR_GOLD.g, ArtPalette.S1_SONAR_GOLD.b, 0.92 * alpha_mul)
-			var bolt := PackedVector2Array([
-				pos + fwd * (body_rx * 0.35) - right * (body_ry * 0.28),
-				pos + fwd * (body_rx * 0.05) + right * (body_ry * 0.30),
-				pos - fwd * (body_rx * 0.28) - right * (body_ry * 0.26),
-				pos - fwd * (body_rx * 0.58) + right * (body_ry * 0.18),
-			])
-			ci.draw_polyline(bolt, z_col, 2.6 * s, true)
-		"venom_coral":
-			var spot_c := Color(ArtPalette.SUB_VENOM_CORAL.r, ArtPalette.SUB_VENOM_CORAL.g, ArtPalette.SUB_VENOM_CORAL.b, 0.92 * alpha_mul)
-			for sd in [-1.0, 1.0]:
-				ci.draw_circle(pos + right * (sd * body_ry * 0.52) - fwd * (r * 0.12), 3.4 * s, spot_c)
-				ci.draw_circle(pos + right * (sd * body_ry * 0.42) - fwd * (r * 0.48), 2.6 * s, Color(ArtPalette.GOLD.r, ArtPalette.GOLD.g, ArtPalette.GOLD.b, alpha_mul))
-		"abyss_maw":
-			# Glowing violet-gold angler lure + abyssal crown mark
-			var lure_tip: Vector2 = pos + fwd * (body_rx * 1.48) + right * (sin(anim_t * 6.0) * 4.5 * s)
-			ci.draw_line(pos + fwd * (body_rx * 0.72), lure_tip, out_col, 2.2 * s, true)
-			ci.draw_circle(lure_tip, 5.2 * s, Color(ArtPalette.SUB_ABYSS_MAW.r, ArtPalette.SUB_ABYSS_MAW.g, ArtPalette.SUB_ABYSS_MAW.b, 0.45 * alpha_mul))
-			ci.draw_circle(lure_tip, 3.0 * s, Color(ArtPalette.GOLD.r, ArtPalette.GOLD.g, ArtPalette.GOLD.b, alpha_mul))
-		"solar_crystal":
-			var cr_c := Color(ArtPalette.SUB_SOLAR_CRYSTAL.r, ArtPalette.SUB_SOLAR_CRYSTAL.g, ArtPalette.SUB_SOLAR_CRYSTAL.b, 0.90 * alpha_mul)
-			SupercellDraw.draw_crystal_icon(ci, pos - fwd * (r * 0.16), r * 0.52, cr_c, out_col)
-		"iron_nautilus":
-			var sh_c: Vector2 = pos - fwd * (r * 0.24)
-			var bronz := Color(0.86, 0.68, 0.34, alpha_mul)
-			ci.draw_arc(sh_c, r * 0.50, 0.0, TAU * 0.85, 18, out_col, 4.6 * s, true)
-			ci.draw_arc(sh_c, r * 0.50, 0.0, TAU * 0.85, 18, bronz, 2.6 * s, true)
-			ci.draw_arc(sh_c, r * 0.26, 0.4, TAU * 0.88, 12, Color(ArtPalette.GOLD.r, ArtPalette.GOLD.g, ArtPalette.GOLD.b, alpha_mul), 2.0 * s, true)
-		"sonic_dolphin":
-			for sr in range(2):
-				var sp_f: float = fmod(anim_t * 1.4 + float(sr) * 0.5, 1.0)
-				var s_arc_r: float = r * (0.65 + sp_f * 0.95)
-				ci.draw_arc(pos + fwd * (body_rx * 0.65), s_arc_r, rot - 0.65, rot + 0.65, 12, Color(ArtPalette.S1_SONAR_CYAN.r, ArtPalette.S1_SONAR_CYAN.g, ArtPalette.S1_SONAR_CYAN.b, (1.0 - sp_f) * 0.78 * alpha_mul), 2.2 * s, true)
-		"crimson_shark":
-			var s_fin := PackedVector2Array([
-				pos + fwd * (r * 0.28),
-				pos - fwd * (r * 0.42) + right * (r * 0.48),
-				pos - fwd * (r * 0.58) - right * (r * 0.12),
-			])
-			SupercellDraw.draw_outlined_polygon(ci, s_fin, Color(ArtPalette.SUB_CRIMSON_SHARK.r, ArtPalette.SUB_CRIMSON_SHARK.g, ArtPalette.SUB_CRIMSON_SHARK.b, alpha_mul), out_col, 2.0 * s)
-			for g in range(3):
-				var gp: Vector2 = pos + fwd * (r * (0.22 - float(g) * 0.18))
-				ci.draw_line(gp + right * (body_ry * 0.55), gp + right * (body_ry * 0.82), out_col, 1.8 * s, true)
-				ci.draw_line(gp - right * (body_ry * 0.55), gp - right * (body_ry * 0.82), out_col, 1.8 * s, true)
-
-	# Legacy early body previews if already picked
-	if body_t == "spike_fangs" and not has_jaws:
+	# Organ Poison: glowing emerald flank sacs + drifting bubbles
+	if has_poison:
+		var p_col := Color(ArtPalette.POISON_GREEN.r, ArtPalette.POISON_GREEN.g, ArtPalette.POISON_GREEN.b, 0.72 * alpha_mul)
+		var p_glow := Color(ArtPalette.POISON_GREEN.r, ArtPalette.POISON_GREEN.g, ArtPalette.POISON_GREEN.b, 0.22 * alpha_mul)
 		for sd in [-1.0, 1.0]:
-			var fp: Vector2 = pos + fwd * (r * 0.85) + right * (sd * r * 0.42)
-			var fang := PackedVector2Array([
-				fp + right * (-sd * 3.0 * s),
-				fp + fwd * (8.5 * s),
-				fp + right * (sd * 3.5 * s),
-			])
-			SupercellDraw.draw_outlined_polygon(ci, fang, Color(1.0, 0.97, 0.93, alpha_mul), out_col, 1.8 * s)
-	elif body_t == "shell_carapace" and not has_scales:
-		var hex: PackedVector2Array = SupercellDraw.make_regular_polygon(pos - fwd * (r * 0.14), r * 0.56, 6, rot)
-		SupercellDraw.draw_outlined_polygon(ci, hex, Color(ArtPalette.TITAN_PRIMARY.r, ArtPalette.TITAN_PRIMARY.g, ArtPalette.TITAN_PRIMARY.b, alpha_mul), out_col, 2.0 * s)
+			for g_i in range(2):
+				var g_pos: Vector2 = pos - fwd * (r * (0.14 + float(g_i) * 0.40)) + right * (sd * body_ry * (0.94 - float(g_i) * 0.12))
+				var g_r: float = (4.0 - float(g_i) * 0.6) * s * (0.92 + 0.10 * sin(anim_t * 5.2 + float(g_i) * 1.4 + sd))
+				ci.draw_circle(g_pos, g_r * 1.55, p_glow)
+				ci.draw_circle(g_pos, g_r, p_col)
+				ci.draw_circle(g_pos + Vector2(-g_r * 0.28, -g_r * 0.28), g_r * 0.34, Color(0.90, 1.0, 0.88, 0.72 * alpha_mul))
+				var bp: float = fmod(anim_t * 0.85 + float(g_i) * 0.45 + (0.25 if sd > 0.0 else 0.0), 1.0)
+				var bpos: Vector2 = g_pos - fwd * (bp * 16.0 * s) + right * (sd * sin(bp * PI) * 7.5 * s)
+				ci.draw_circle(bpos, (2.4 - bp * 1.2) * s, Color(ArtPalette.POISON_GREEN.r, ArtPalette.POISON_GREEN.g, ArtPalette.POISON_GREEN.b, (1.0 - bp) * 0.56 * alpha_mul))
 
-	# Expressive Supercell eyes (enlarged glowing compound eyes when organ_vision is equipped!)
-	var eye_r: float = (6.0 if has_vision else 4.6) * s
-	var eye_fwd: Vector2 = fwd * (body_rx * 0.44)
-	var eye_sep: Vector2 = right * (body_ry * 0.40)
-	var iris_c: Color = Color("#B91C1C") if metabolism == "heterotroph" else (Color("#0E7490") if has_vision else ArtPalette.OUTLINE)
-	if has_vision:
-		ci.draw_circle(pos + eye_fwd + eye_sep, eye_r * 1.38, Color(ArtPalette.S1_SONAR_CYAN.r, ArtPalette.S1_SONAR_CYAN.g, ArtPalette.S1_SONAR_CYAN.b, 0.34 * alpha_mul))
-		ci.draw_circle(pos + eye_fwd - eye_sep, eye_r * 1.38, Color(ArtPalette.S1_SONAR_CYAN.r, ArtPalette.S1_SONAR_CYAN.g, ArtPalette.S1_SONAR_CYAN.b, 0.34 * alpha_mul))
-	SupercellDraw.draw_cute_eye(ci, pos + eye_fwd + eye_sep, eye_r, fwd, iris_c)
-	SupercellDraw.draw_cute_eye(ci, pos + eye_fwd - eye_sep, eye_r, fwd, iris_c)
+	# Organ Electric: crackling cyan plasma arcs along flanks
+	if has_electric:
+		var e_col := Color(ArtPalette.ELECTRIC_CYAN.r, ArtPalette.ELECTRIC_CYAN.g, ArtPalette.ELECTRIC_CYAN.b, 0.86 * alpha_mul)
+		var e_glow := Color(ArtPalette.ELECTRIC_CYAN.r, ArtPalette.ELECTRIC_CYAN.g, ArtPalette.ELECTRIC_CYAN.b, 0.24 * alpha_mul)
+		for sd in [-1.0, 1.0]:
+			var p0: Vector2 = pos + fwd * (body_rx * 0.50) + right * (sd * body_ry * 1.02)
+			var p1: Vector2 = pos - fwd * (body_rx * 0.08) + right * (sd * body_ry * (1.18 + sin(anim_t * 28.0 + sd * 2.1) * 0.16))
+			var p2: Vector2 = pos - fwd * (body_rx * 0.50) + right * (sd * body_ry * 0.90)
+			var arc_pts := PackedVector2Array([p0, p1, p2])
+			ci.draw_polyline(arc_pts, e_glow, 4.4 * s, true)
+			ci.draw_polyline(arc_pts, e_col, 1.8 * s, true)
+			ci.draw_polyline(arc_pts, Color(1.0, 1.0, 1.0, 0.82 * alpha_mul), 0.9 * s, true)
 
-	# Tier 4 Ocean Sovereign golden crown crest!
-	if ocean_tier >= 4:
-		SupercellDraw.draw_crown(ci, pos + Vector2(0.0, -body_ry * 0.96), 14.0 * s, ArtPalette.GOLD, out_col)
+	# Organ Nerves: delicate pulsing neural cyan sparks along spine
+	if has_nerves:
+		var pulse_n: float = 0.55 + 0.45 * sin(anim_t * 12.0)
+		for k in range(3):
+			var np: Vector2 = pos + fwd * (body_rx * (0.28 - float(k) * 0.30))
+			ci.draw_circle(np, 2.2 * s, Color(0.65, 0.99, 1.0, 0.65 * pulse_n * alpha_mul))
+
+	# Tier 3/4 regal crown shimmer
+	if ocean_tier >= 3:
+		var shimmer_p: Vector2 = pos + Vector2(0.0, -body_ry * 1.12)
+		if ocean_tier >= 4:
+			SupercellDraw.draw_crown(ci, shimmer_p, 13.0 * s, ArtPalette.GOLD, out_col)
+		else:
+			var star_s: float = (6.0 + sin(anim_t * 5.0) * 1.4) * s
+			SupercellDraw.draw_star(ci, shimmer_p, star_s, star_s * 0.45, 4, Color("#FFF4B8"), Color(0.28, 0.44, 0.52, 0.35), 1.0, anim_t * 0.8)
 
 
 # ==============================================================================
