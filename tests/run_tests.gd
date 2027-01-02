@@ -940,13 +940,19 @@ func _suite3_full_v2_playthrough_back_and_smoke() -> void:
 	# Ensure s1_organ_3 is also triggered & verified (260 DNA) before or during Leviathan fight
 	for _step in range(3600):
 		s1_steps += 1
-		if ctrl.phase == "evolution_pick":
+		if ctrl.phase == "mutation_pick":
+			gm.resolve_mutation("offspring")
+		elif ctrl.phase == "evolution_pick":
 			if ctrl.pending_pick_id == "s1_organ_3":
 				organ_picks_seen.append("s1_organ_3")
 				_check(ctrl.pending_choices.size() == 3, "S3.s1_organ_3_offers_3_organs")
 				var pick3 := _pick_preferred_organ(ctrl.pending_choices, preferred_organs)
 				_check(gm.choose_evolution(pick3), "S3.s1_organ_3_choose_%s" % pick3)
 				_check(ctrl.player.has_organ(pick3), "S3.s1_organ_3_equipped_%s" % pick3)
+			elif ctrl.pending_pick_id in ["s1_organ_1", "s1_organ_2"]:
+				organ_picks_seen.append(ctrl.pending_pick_id)
+				var pick_o := _pick_preferred_organ(ctrl.pending_choices, preferred_organs)
+				gm.choose_evolution(pick_o)
 			else:
 				break
 		else:
