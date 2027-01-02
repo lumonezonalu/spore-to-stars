@@ -79,6 +79,8 @@ func _connect_signals() -> void:
 		hud.landfall_pressed.connect(trigger_landfall)
 		hud.quest_confirmed.connect(confirm_quest)
 		hud.mutation_resolved.connect(resolve_mutation)
+		if hud.has_signal("active_skill_pressed"):
+			hud.connect("active_skill_pressed", Callable(self, "trigger_active_skill"))
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -309,6 +311,13 @@ func trigger_landfall() -> bool:
 		_sync_game_state_enum()
 		if hud != null:
 			hud.update_hud(controller.get_hud_snapshot())
+	return ok
+
+
+func trigger_active_skill(skill_id: String) -> bool:
+	var ok := controller.trigger_active_skill(skill_id)
+	if ok and hud != null:
+		hud.update_hud(controller.get_hud_snapshot())
 	return ok
 
 

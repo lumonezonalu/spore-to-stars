@@ -22,6 +22,7 @@ signal kin_comm_pressed
 signal landfall_pressed
 signal quest_confirmed(quest_id: String)
 signal mutation_resolved(mode: String)
+signal active_skill_pressed(skill_id: String)
 
 
 # ==============================================================================
@@ -72,6 +73,32 @@ class _PreviewCanvas extends Control:
 					var rim := Color(1.0, 0.96, 0.78, 0.85) if active else Color(0.65, 0.80, 0.88, 0.32)
 					var r := (21.0 if s == 1 else 17.0) * pulse
 					SupercellDraw.draw_star(self, sc, r, r * 0.48, 5, col, rim, 1.8)
+
+
+class _PetriDishRing extends Control:
+	var _anim_t: float = 0.0
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _process(delta: float) -> void:
+		if not is_visible_in_tree():
+			return
+		_anim_t += delta
+		queue_redraw()
+
+	func _draw() -> void:
+		var c := size * 0.5
+		var r := minf(size.x, size.y) * 0.46
+		# Soft deep ocean luminous dish interior
+		draw_circle(c, r, Color(0.05, 0.25, 0.38, 0.72))
+		draw_circle(c + Vector2(-r * 0.14, -r * 0.18), r * 0.70, Color(0.18, 0.62, 0.78, 0.16))
+		# Subtle inner microscope reticle ticks
+		draw_arc(c, r * 0.76, 0.0, TAU, 48, Color(0.58, 0.94, 1.0, 0.12), 1.0, true)
+		var pulse_a := 0.55 + 0.16 * sin(_anim_t * 2.4)
+		draw_arc(c, r, 0.0, TAU, 64, Color(0.52, 0.96, 1.0, pulse_a), 2.5, true)
+		draw_arc(c, r + 4.0, _anim_t * 0.35, _anim_t * 0.35 + PI * 0.45, 24, Color(1.0, 0.88, 0.42, 0.55), 2.0, true)
+		draw_arc(c, r + 4.0, _anim_t * 0.35 + PI, _anim_t * 0.35 + PI * 1.45, 24, Color(0.32, 0.95, 0.82, 0.48), 2.0, true)
 
 
 class _ProgressBarCanvas extends Control:
@@ -481,6 +508,8 @@ var _ocean_action_box: VBoxContainer
 var _btn_kin_comm: Button
 var _btn_repro: Button
 var _btn_landfall: Button
+var _skill_row: HBoxContainer
+var _skill_slots: Array[Dictionary] = []
 
 # 3. Stage 3 Quick-Build Bar
 var _quick_build_box: PanelContainer
@@ -734,18 +763,22 @@ func show_evolution_picker(
 		child.queue_free()
 
 	var is_ultimate := (pick_id == "s3_end")
+	var is_s1_lab := pick_id in ["s1_metabolism", "s1_organ_1", "s1_organ_2", "s1_organ_3"]
 	if is_ultimate:
 		_evo_title_lbl.text = "终极宇宙飞升！四选一"
 		_evo_subtitle_lbl.text = "选择终极飞升形态（标志形态 +15%）"
 		_build_ultimate_grid(choices, signature_form, player_traits)
-	else:
+	elif is_s1_lab:
 		match pick_id:
 			"s1_metabolism":
-				_evo_title_lbl.text = "早期代谢演化"
-				_evo_subtitle_lbl.text = "选择早期代谢演化路线"
-			"s1_organ_1", "s1_organ_2", "s1_organ_3":
-				_evo_title_lbl.text = "海洋器官进化筛选"
-				_evo_subtitle_lbl.text = "从深海基因池三选一演化专属器官"
+				_evo_title_lbl.text = "培育皿 • 早期代谢演化"
+				_evo_subtitle_lbl.text = "点选路线实时预览，确认后立即进化"
+			_:
+				_evo_title_lbl.text = "培育皿 • 海洋器官装配"
+				_evo_subtitle_lbl.text = "点选器官实时长在生物体上，预览四维加成"
+		_build_stage1_petri_lab(pick_id, choices, player_traits)
+	else:
+		match pick_id:
 			"s1_end":
 				_evo_title_lbl.text = "登岸蜕变！选择陆地形态"
 				_evo_subtitle_lbl.text = "挥别深海，迈向陆地部落纪元"
@@ -1048,6 +1081,8 @@ func _update_stage1_ocean_hud(snapshot: Dictionary, is_stage1: bool, active: boo
 		_quest_quick_confirm_btn.visible = false
 		_quest_panel.visible = false
 		_ocean_action_box.visible = false
+		if _skill_row != null:
+			_skill_row.visible = false
 		if _thumb_ctrl != null:
 			_thumb_ctrl.excluded_rects.clear()
 		return
@@ -1155,7 +1190,34 @@ func _update_stage1_ocean_hud(snapshot: Dictionary, is_stage1: bool, active: boo
 	_btn_landfall.visible = show_land
 	_ocean_action_box.visible = show_comm or show_repro or show_land
 
-	# 5. 更新摇杆排除热区，确保点击签条/抽屉/快捷确认/操作按钮绝不误触摇杆
+	# 4B. Stage 1 V3.0 主动技能快捷圆槽（毒云 / 电击 / 喷射）
+	var raw_skills: Variant = snapshot.get("active_skills", [])
+	var skill_count := 0
+	if _skill_row != null and raw_skills is Array:
+		for s_item in (raw_skills as Array):
+			if skill_count >= _skill_slots.size():
+				break
+			if not (s_item is Dictionary):
+				continue
+			var sd: Dictionary = s_item
+			var sid := String(sd.get("id", ""))
+			var sname := String(sd.get("name", sid))
+			var cd := float(sd.get("cd", 0.0))
+			var slot: Dictionary = _skill_slots[skill_count]
+			slot["skill_id"] = sid
+			var sbtn: Button = slot["btn"]
+			var ready := (cd <= 0.01)
+			sbtn.visible = active
+			sbtn.disabled = not (active and ready)
+			sbtn.text = sname if ready else "%.1f" % cd
+			skill_count += 1
+		for i in range(skill_count, _skill_slots.size()):
+			var slot: Dictionary = _skill_slots[i]
+			slot["skill_id"] = ""
+			(slot["btn"] as Button).visible = false
+		_skill_row.visible = active and skill_count > 0
+
+	# 5. 更新摇杆排除热区，确保点击签条/抽屉/快捷确认/操作按钮/技能圆槽绝不误触摇杆
 	if _thumb_ctrl != null:
 		_thumb_ctrl.excluded_rects.clear()
 		if _quest_tab_btn.visible:
@@ -1171,6 +1233,11 @@ func _update_stage1_ocean_hud(snapshot: Dictionary, is_stage1: bool, active: boo
 				_thumb_ctrl.excluded_rects.append(_btn_repro.get_global_rect())
 			if _btn_landfall.visible:
 				_thumb_ctrl.excluded_rects.append(_btn_landfall.get_global_rect())
+		if _skill_row != null and _skill_row.visible:
+			for i in range(skill_count):
+				var sbtn: Button = _skill_slots[i]["btn"]
+				if sbtn.visible:
+					_thumb_ctrl.excluded_rects.append(sbtn.get_global_rect())
 
 
 func _affinity_cn(aff: String) -> String:
@@ -1458,11 +1525,11 @@ func _build_hud_layer() -> void:
 	_score_pill.add_child(_score_lbl)
 
 	# ------------------------------------------------------------------
-	# Row 2: 纤细单行毛玻璃次级状态胶囊（height 22px）
+	# Row 2: 纤细单行毛玻璃次级状态胶囊（height 20px — V3.0 精简瘦身）
 	# ------------------------------------------------------------------
 	_status_pill = PanelContainer.new()
-	_status_pill.position = Vector2(10.0, _safe_top + 45.0)
-	_status_pill.size = Vector2(370.0, 22.0)
+	_status_pill.position = Vector2(12.0, _safe_top + 43.0)
+	_status_pill.size = Vector2(366.0, 20.0)
 	_status_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_status_pill.add_theme_stylebox_override("panel", _sb_glass_pill_status)
 	_hud_layer.add_child(_status_pill)
@@ -1676,6 +1743,34 @@ func _build_hud_layer() -> void:
 	_btn_kin_comm.pressed.connect(func() -> void: kin_comm_pressed.emit())
 	_ocean_action_box.add_child(_btn_kin_comm)
 
+	# Stage 1 V3.0 主动技能快捷圆槽（位于脉冲左侧，仅进化出对应器官时显现）
+	_skill_row = HBoxContainer.new()
+	_skill_row.position = Vector2(128.0, GameConfig.VIEWPORT_SIZE.y - _safe_bottom - 90.0)
+	_skill_row.size = Vector2(156.0, 48.0)
+	_skill_row.alignment = BoxContainer.ALIGNMENT_END
+	_skill_row.add_theme_constant_override("separation", 8)
+	_skill_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_skill_row.visible = false
+	_hud_layer.add_child(_skill_row)
+
+	_skill_slots.clear()
+	var skill_accents := [ArtPalette.BTN_GREEN, ArtPalette.BTN_CYAN, ArtPalette.BTN_GOLD]
+	for sk_idx in range(3):
+		var sbtn := Button.new()
+		sbtn.text = ""
+		sbtn.custom_minimum_size = Vector2(44.0, 44.0)
+		sbtn.visible = false
+		UITheme.style_glass_button(sbtn, skill_accents[sk_idx], 10, 22)
+		var cap_idx := sk_idx
+		sbtn.pressed.connect(func() -> void:
+			if cap_idx < _skill_slots.size():
+				var sid := String(_skill_slots[cap_idx].get("skill_id", ""))
+				if not sid.is_empty():
+					active_skill_pressed.emit(sid)
+		)
+		_skill_row.add_child(sbtn)
+		_skill_slots.append({"btn": sbtn, "skill_id": ""})
+
 	# Stage 3 星港防卡死闪烁玻璃指引条
 	_starport_banner = PanelContainer.new()
 	_starport_banner.position = Vector2(50.0, _safe_top + 76.0)
@@ -1854,14 +1949,14 @@ func _build_evolution_modal() -> void:
 	_evo_modal = ColorRect.new()
 	_evo_modal.name = "EvolutionModal"
 	_evo_modal.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_evo_modal.color = Color(0.02, 0.10, 0.16, 0.68)
+	_evo_modal.color = Color(0.02, 0.10, 0.16, 0.82)
 	_evo_modal.visible = false
 	_evo_modal.mouse_filter = Control.MOUSE_FILTER_STOP
 	_root.add_child(_evo_modal)
 
 	var container := VBoxContainer.new()
-	container.position = Vector2(18.0, _safe_top + 28.0)
-	container.size = Vector2(354.0, GameConfig.VIEWPORT_SIZE.y - _safe_top - _safe_bottom - 48.0)
+	container.position = Vector2(18.0, _safe_top + 48.0)
+	container.size = Vector2(354.0, GameConfig.VIEWPORT_SIZE.y - _safe_top - _safe_bottom - 68.0)
 	container.alignment = BoxContainer.ALIGNMENT_CENTER
 	container.add_theme_constant_override("separation", 10)
 	_evo_modal.add_child(container)
@@ -1882,6 +1977,213 @@ func _build_evolution_modal() -> void:
 	_evo_cards_holder.custom_minimum_size = Vector2(354.0, 410.0)
 	_evo_cards_holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	container.add_child(_evo_cards_holder)
+
+
+func _build_stage1_petri_lab(pick_id: String, choices: Array, player_traits: Dictionary) -> void:
+	var root_col := VBoxContainer.new()
+	root_col.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	root_col.add_theme_constant_override("separation", 10)
+	_evo_cards_holder.add_child(root_col)
+
+	var valid_choices: Array[Dictionary] = []
+	for item in choices:
+		if item is Dictionary:
+			valid_choices.append(item as Dictionary)
+	if valid_choices.is_empty():
+		return
+
+	var base_traits: Dictionary = player_traits.duplicate(true)
+	var base_organs: Array = []
+	if base_traits.has("organs") and base_traits["organs"] is Array:
+		base_organs = (base_traits["organs"] as Array).duplicate()
+	base_traits["organs"] = base_organs
+	if not base_traits.has("ocean_tier"):
+		base_traits["ocean_tier"] = maxi(1 if pick_id != "s1_metabolism" else 0, int(_last_snapshot.get("ocean_tier", 1)))
+
+	# Upper section: circular frosted Petri-dish live organism preview
+	var dish_wrap := CenterContainer.new()
+	dish_wrap.custom_minimum_size = Vector2(354.0, 174.0)
+	root_col.add_child(dish_wrap)
+
+	var dish_box := Control.new()
+	dish_box.custom_minimum_size = Vector2(170.0, 170.0)
+	dish_wrap.add_child(dish_box)
+
+	var dish_ring := _PetriDishRing.new()
+	dish_ring.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dish_box.add_child(dish_ring)
+
+	var preview_canvas := _PreviewCanvas.new()
+	preview_canvas.mode = "organism"
+	preview_canvas.stage = GameConfig.STAGE_TIDEPOOL
+	preview_canvas.set_anchors_preset(Control.PRESET_FULL_RECT)
+	preview_canvas.scale_factor = 1.65
+	preview_canvas.traits = base_traits.duplicate(true)
+	dish_box.add_child(preview_canvas)
+
+	# 4-stat live preview strip
+	var stat_pill := PanelContainer.new()
+	stat_pill.custom_minimum_size = Vector2(344.0, 34.0)
+	stat_pill.add_theme_stylebox_override("panel", _sb_glass_pill_status)
+	root_col.add_child(stat_pill)
+
+	var stat_lbl := Label.new()
+	stat_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	stat_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	UITheme.style_label(stat_lbl, 11, Color("#E8FBFF"), 2)
+	stat_pill.add_child(stat_lbl)
+
+	# Selected choice state holder (mutable via Dictionary inside lambdas)
+	var state := {"selected_id": String(valid_choices[0].get("id", ""))}
+	var card_buttons: Array[Dictionary] = []
+
+	var cards_stack := VBoxContainer.new()
+	cards_stack.add_theme_constant_override("separation", 8)
+	root_col.add_child(cards_stack)
+
+	var confirm_btn := Button.new()
+	confirm_btn.text = "确认进化"
+	confirm_btn.custom_minimum_size = Vector2(220.0, 44.0)
+	confirm_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	UITheme.style_glass_button(confirm_btn, ArtPalette.BTN_GOLD, 15, 22)
+
+	var refresh_preview := func() -> void:
+		var sel_id := String(state["selected_id"])
+		var sel_def: Dictionary = {}
+		for d in valid_choices:
+			if String(d.get("id", "")) == sel_id:
+				sel_def = d
+				break
+		var next_traits: Dictionary = base_traits.duplicate(true)
+		var next_organs: Array = base_organs.duplicate()
+		if pick_id == "s1_metabolism":
+			next_traits["metabolism"] = sel_id
+		else:
+			if not next_organs.has(sel_id):
+				next_organs.append(sel_id)
+			next_traits["organs"] = next_organs
+			next_traits["ocean_tier"] = maxi(1, int(next_traits.get("ocean_tier", 1)))
+		preview_canvas.traits = next_traits
+		preview_canvas.queue_redraw()
+		stat_lbl.text = _format_petri_stats(sel_def)
+
+		for cb in card_buttons:
+			var is_sel := (String(cb["id"]) == sel_id)
+			var panel: PanelContainer = cb["panel"]
+			var accent: Color = cb["accent"]
+			var tint := Color(0.06, 0.22, 0.32).lerp(accent, 0.26 if is_sel else 0.12)
+			var border := Color(1.0, 0.90, 0.46, 0.95) if is_sel else Color(lerpf(accent.r, 1.0, 0.45), lerpf(accent.g, 1.0, 0.45), lerpf(accent.b, 1.0, 0.45), 0.55)
+			panel.add_theme_stylebox_override("panel", UITheme.make_glass_panel_style(tint, border, 15, 0.86 if is_sel else 0.72))
+			var sel_badge: Label = cb["badge"]
+			sel_badge.visible = is_sel
+
+		var sel_name := String(sel_def.get("name", "进化"))
+		confirm_btn.text = "确认装配 • %s" % sel_name
+
+	for c in valid_choices:
+		var cid := String(c.get("id", ""))
+		var aff := String(c.get("affinity", "apex"))
+		var accent := ArtPalette.get_affinity_color(aff)
+
+		var card := PanelContainer.new()
+		card.custom_minimum_size = Vector2(344.0, 76.0)
+		cards_stack.add_child(card)
+
+		var click_btn := Button.new()
+		click_btn.flat = true
+		click_btn.set_anchors_preset(Control.PRESET_FULL_RECT)
+		click_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		var empty_sb := StyleBoxEmpty.new()
+		click_btn.add_theme_stylebox_override("normal", empty_sb)
+		click_btn.add_theme_stylebox_override("hover", empty_sb)
+		click_btn.add_theme_stylebox_override("pressed", empty_sb)
+		click_btn.add_theme_stylebox_override("focus", empty_sb)
+
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_child(row)
+
+		var icon := _PreviewCanvas.new()
+		icon.mode = "mutation"
+		icon.trait_id = cid
+		icon.custom_minimum_size = Vector2(48.0, 56.0)
+		row.add_child(icon)
+
+		var text_col := VBoxContainer.new()
+		text_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		text_col.alignment = BoxContainer.ALIGNMENT_CENTER
+		text_col.add_theme_constant_override("separation", 1)
+		text_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(text_col)
+
+		var hdr_row := HBoxContainer.new()
+		hdr_row.add_theme_constant_override("separation", 6)
+		hdr_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		text_col.add_child(hdr_row)
+
+		var name_lbl := Label.new()
+		name_lbl.text = String(c.get("name", cid))
+		UITheme.style_label(name_lbl, 14, Color("#F8FEFF"), 2)
+		hdr_row.add_child(name_lbl)
+
+		var badge := Label.new()
+		badge.text = "● 预览中"
+		badge.visible = false
+		UITheme.style_label(badge, 10, ArtPalette.GOLD, 2)
+		hdr_row.add_child(badge)
+
+		var desc_lbl := Label.new()
+		desc_lbl.text = String(c.get("desc", ""))
+		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		UITheme.style_label(desc_lbl, 10, Color("#D8F4FA"), 1)
+		text_col.add_child(desc_lbl)
+
+		card.add_child(click_btn)
+		var cap_id := cid
+		click_btn.pressed.connect(func() -> void:
+			state["selected_id"] = cap_id
+			refresh_preview.call()
+		)
+
+		card_buttons.append({
+			"id": cid,
+			"panel": card,
+			"accent": accent,
+			"badge": badge,
+		})
+
+	confirm_btn.pressed.connect(func() -> void:
+		evolution_selected.emit(String(state["selected_id"]))
+	)
+	root_col.add_child(confirm_btn)
+	refresh_preview.call()
+
+
+func _format_petri_stats(def: Dictionary) -> String:
+	var hp_add := int(round(float(def.get("max_hp_bonus", 0.0))))
+	var spd_pct := int(round(float(def.get("speed_mult", 0.0)) * 100.0))
+	var atk_pct := int(round(float(def.get("bite_dmg_mult", 0.0)) * 100.0))
+	var def_pct := int(round(float(def.get("dmg_reduction", 0.0)) * 100.0))
+	var refl := int(round(float(def.get("reflect_dmg", 0.0))))
+	var p_dmg := int(round(float(def.get("poison_dmg", 0.0))))
+	var e_dmg := int(round(float(def.get("electric_dmg", 0.0))))
+	var parts: Array[String] = []
+	parts.append("生命 +%d" % hp_add if hp_add > 0 else "生命 稳")
+	parts.append("速度 +%d%%" % spd_pct if spd_pct > 0 else "速度 稳")
+	if atk_pct > 0:
+		parts.append("撕咬 +%d%%" % atk_pct)
+	elif p_dmg > 0:
+		parts.append("毒伤 %d" % p_dmg)
+	elif e_dmg > 0:
+		parts.append("电击 %d" % e_dmg)
+	elif refl > 0:
+		parts.append("反伤 %d" % refl)
+	else:
+		parts.append("攻击 稳")
+	parts.append("减伤 +%d%%" % def_pct if def_pct > 0 else "防御 稳")
+	return "  |  ".join(parts)
 
 
 func _build_trait_stack(choices: Array) -> void:

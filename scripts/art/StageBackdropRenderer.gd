@@ -294,6 +294,15 @@ func _draw_stage1_tidepool() -> void:
 		if sb is Dictionary:
 			_draw_sunbeam_zone(sb as Dictionary, s_idx)
 
+	# 5b. Sculpted 2.5D Submerged Reef Rock Obstacles (EoS2 tactical cover)
+	var rocks: Array = _extra_state.get("rocks", GameConfig.STAGE1_ROCKS)
+	if rocks.is_empty():
+		rocks = GameConfig.STAGE1_ROCKS
+	for r_idx in range(rocks.size()):
+		var rk = rocks[r_idx]
+		if rk is Dictionary:
+			_draw_stage1_rock(rk as Dictionary, r_idx)
+
 	# 6. Northern Sunlit Shore (golden beacon ONLY when landfall_ready == true + subtle warm halo)
 	var default_shore: Vector2 = _DEFAULT_SHORE_POS if _arena_radius >= 700.0 else Vector2(0.0, -_arena_radius * 0.89)
 	var shore_pos: Vector2 = _extra_state.get("shore_pos", default_shore)
@@ -423,6 +432,109 @@ func _draw_sunbeam_zone(sb: Dictionary, idx: int) -> void:
 		var sy: float = lerpf(rad * 0.32, -rad * 0.50, sp_phase)
 		var sa: float = sin(sp_phase * PI) * 0.55
 		draw_circle(pos + Vector2(sx, sy), 2.4, Color(1.0, 0.98, 0.82, sa))
+
+
+func _draw_stage1_rock(rk: Dictionary, seed_idx: int) -> void:
+	var pos: Vector2 = rk.get("pos", Vector2.ZERO)
+	var r: float = maxf(16.0, float(rk.get("radius", 34.0)))
+	var tint_key: String = String(rk.get("tint", "teal"))
+
+	var base_col: Color
+	var mid_col: Color
+	var top_col: Color
+	var rim_col: Color
+	var tuft_col: Color
+	match tint_key:
+		"slate":
+			base_col = Color(0.18, 0.31, 0.40, 0.90)
+			mid_col = Color(0.28, 0.44, 0.54, 0.92)
+			top_col = Color(0.46, 0.64, 0.72, 0.92)
+			rim_col = Color(0.76, 0.94, 1.0, 0.65)
+			tuft_col = Color(0.98, 0.62, 0.74, 0.82)
+		"olive":
+			base_col = Color(0.19, 0.33, 0.30, 0.90)
+			mid_col = Color(0.30, 0.48, 0.40, 0.92)
+			top_col = Color(0.50, 0.68, 0.54, 0.92)
+			rim_col = Color(0.84, 0.98, 0.82, 0.62)
+			tuft_col = Color(1.0, 0.74, 0.46, 0.82)
+		_: # "teal"
+			base_col = Color(0.12, 0.33, 0.40, 0.90)
+			mid_col = Color(0.20, 0.48, 0.56, 0.92)
+			top_col = Color(0.38, 0.69, 0.74, 0.92)
+			rim_col = Color(0.78, 0.99, 1.0, 0.68)
+			tuft_col = Color(0.44, 0.95, 0.76, 0.82)
+
+	var fi: float = float(seed_idx)
+	var sides: int = 9
+	var rot_base: float = fi * 0.87
+
+	# Soft underwater drop shadow + subtle aqua displacement halo
+	SupercellDraw.draw_shadow_ellipse(self, pos + Vector2(r * 0.14, r * 0.24), r * 1.12, r * 0.92, 0.28)
+	draw_circle(pos, r * 1.10, Color(0.56, 0.96, 1.0, 0.08))
+
+	# Outer sculpted submerged boulder polygon
+	var outer_pts := PackedVector2Array()
+	var mid_pts := PackedVector2Array()
+	var top_pts := PackedVector2Array()
+	for i in range(sides):
+		var a: float = rot_base + TAU * float(i) / float(sides)
+		var jitter: float = 0.86 + 0.16 * sin(fi * 2.1 + float(i) * 2.3) + 0.06 * cos(fi * 1.4 - float(i) * 1.7)
+		var pt_dir := Vector2(cos(a), sin(a))
+		outer_pts.append(pos + pt_dir * (r * jitter))
+		mid_pts.append(pos + Vector2(-r * 0.07, -r * 0.09) + pt_dir * (r * jitter * 0.78))
+		top_pts.append(pos + Vector2(-r * 0.16, -r * 0.18) + pt_dir * (r * jitter * 0.50))
+
+	var clean_outer: PackedVector2Array = SupercellDraw.clean_polygon(outer_pts)
+	var clean_mid: PackedVector2Array = SupercellDraw.clean_polygon(mid_pts)
+	var clean_top: PackedVector2Array = SupercellDraw.clean_polygon(top_pts)
+
+	if clean_outer.size() >= 3:
+		draw_colored_polygon(clean_outer, base_col)
+		# Soft translucent rim border instead of harsh dark sticker outline
+		var closed_outer := PackedVector2Array(clean_outer)
+		closed_outer.append(clean_outer[0])
+		draw_polyline(closed_outer, Color(0.06, 0.20, 0.28, 0.42), 2.0, true)
+
+	if clean_mid.size() >= 3:
+		draw_colored_polygon(clean_mid, mid_col)
+
+	if clean_top.size() >= 3:
+		draw_colored_polygon(clean_top, top_col)
+
+	# Sunlit top-left highlight arc / facet rim
+	var hi_pts := PackedVector2Array()
+	for i in range(4):
+		var ha: float = PI * 0.92 + float(i) * 0.38
+		var hj: float = 0.82 + 0.08 * sin(fi + float(i) * 1.9)
+		hi_pts.append(pos + Vector2(cos(ha), sin(ha)) * (r * hj * 0.88))
+	draw_polyline(hi_pts, rim_col, 2.4, true)
+	draw_circle(pos + Vector2(-r * 0.28, -r * 0.32), r * 0.11, Color(1.0, 1.0, 0.98, 0.45))
+
+	# Subtle organic reef pores / texture pits
+	var pore_dark := Color(base_col.r * 0.72, base_col.g * 0.76, base_col.b * 0.82, 0.46)
+	var pore_light := Color(rim_col.r, rim_col.g, rim_col.b, 0.20)
+	for p_i in range(4):
+		var pa: float = fi * 1.7 + float(p_i) * 1.65
+		var pd: float = r * (0.28 + 0.30 * fmod(fi * 0.37 + float(p_i) * 0.29, 1.0))
+		var pp: Vector2 = pos + Vector2(cos(pa), sin(pa)) * pd
+		var pr: float = r * (0.07 + 0.04 * float(p_i % 2))
+		draw_circle(pp, pr, pore_dark)
+		draw_circle(pp + Vector2(-pr * 0.25, -pr * 0.25), pr * 0.45, pore_light)
+
+	# Tiny sprouting swaying coral / algae tufts on sunlit edges
+	var tuft_count: int = 2 + (seed_idx % 2)
+	for t_i in range(tuft_count):
+		var ta: float = rot_base + float(t_i) * 2.25 + 0.4
+		var base_tp: Vector2 = pos + Vector2(cos(ta), sin(ta)) * (r * 0.80)
+		var out_dir := Vector2(cos(ta), sin(ta))
+		var sway: float = sin(_anim_t * 2.2 + fi * 1.3 + float(t_i)) * 3.0
+		var perp := Vector2(-out_dir.y, out_dir.x)
+		var tip_a: Vector2 = base_tp + out_dir * (r * 0.24) + perp * (sway + 4.0)
+		var tip_b: Vector2 = base_tp + out_dir * (r * 0.20) + perp * (sway - 4.0)
+		draw_line(base_tp, tip_a, tuft_col, 2.6, true)
+		draw_line(base_tp, tip_b, tuft_col, 2.2, true)
+		draw_circle(tip_a, 2.6, Color(minf(1.0, tuft_col.r + 0.14), minf(1.0, tuft_col.g + 0.14), minf(1.0, tuft_col.b + 0.14), 0.90))
+		draw_circle(tip_b, 2.1, Color(minf(1.0, tuft_col.r + 0.14), minf(1.0, tuft_col.g + 0.14), minf(1.0, tuft_col.b + 0.14), 0.86))
 
 
 func _draw_northern_shore(pos: Vector2, rad: float, landfall_ready: bool) -> void:
