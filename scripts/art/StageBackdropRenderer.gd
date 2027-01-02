@@ -7,6 +7,8 @@ extends Node2D
 
 const WATER_CAUSTICS_SHADER_PATH := "res://assets/shaders/water_caustics.gdshader"
 const _WATER_CAUSTICS_SHADER: Shader = preload("res://assets/shaders/water_caustics.gdshader")
+const _OCEAN_BG_TEX: Texture2D = preload("res://assets/ocean/ocean_bg_tidepool.png")
+const _SILHOUETTE_LEVIATHAN: Texture2D = preload("res://assets/ocean/abyssal_leviathan.png")
 
 const _DEFAULT_SUNBEAMS: Array[Dictionary] = [
 	{"id": "sun_nw", "pos": Vector2(-290.0, -300.0), "radius": 115.0},
@@ -76,13 +78,14 @@ func _ensure_caustic_overlay() -> void:
 		return
 	_caustic_mat = ShaderMaterial.new()
 	_caustic_mat.shader = _WATER_CAUSTICS_SHADER
-	_caustic_mat.set_shader_parameter("time_scale", 0.62)
+	_caustic_mat.set_shader_parameter("time_scale", 0.55)
 	_caustic_mat.set_shader_parameter("wave_density", 11.0)
-	_caustic_mat.set_shader_parameter("caustic_intensity", 0.20)
+	_caustic_mat.set_shader_parameter("caustic_intensity", 0.10)
 	_caustic_overlay = ColorRect.new()
 	_caustic_overlay.name = "WaterCausticsOverlay"
 	_caustic_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_caustic_overlay.color = Color(1.0, 1.0, 1.0, 1.0)
+	_caustic_overlay.modulate = Color(1.0, 1.0, 1.0, 0.34)
 	_caustic_overlay.material = _caustic_mat
 	_caustic_overlay.size = Vector2(2200.0, 2200.0)
 	_caustic_overlay.position = Vector2(-1100.0, -1100.0)
@@ -236,75 +239,30 @@ func _draw_stage_world(stage: int) -> void:
 
 
 func _draw_stage1_tidepool() -> void:
-	var cover := Rect2(_camera_pos - Vector2(1500.0, 1500.0), Vector2(3000.0, 3000.0))
+	# Deep sea fallback cover behind parallaxed background (never flashes grey/black)
+	var cover := Rect2(_camera_pos - Vector2(1600.0, 1600.0), Vector2(3200.0, 3200.0))
 	draw_rect(cover, ArtPalette.S1_DEEP_TRENCH, true)
 
-	# 1. Crystal-clear Style A ocean gradient: sunlit aqua-turquoise at north -> clear cerulean -> calm deep sea-teal
-	var band_count: int = 16
-	var span_y: float = _arena_radius * 2.45
-	var top_y: float = -_arena_radius * 1.22
-	var band_h: float = span_y / float(band_count)
-	var span_w: float = _arena_radius * 2.90
-	var mid_cerulean := Color("#21A6BE")
-	for b in range(band_count):
-		var frac: float = float(b) / float(band_count - 1)
-		var band_col: Color
-		if frac < 0.42:
-			band_col = ArtPalette.S1_SHALLOW_CYAN.lerp(mid_cerulean, frac / 0.42)
-		elif frac < 0.78:
-			band_col = mid_cerulean.lerp(ArtPalette.S1_MID_REEF, (frac - 0.42) / 0.36)
-		else:
-			band_col = ArtPalette.S1_MID_REEF.lerp(ArtPalette.S1_DEEP_TRENCH, (frac - 0.78) / 0.22)
-		draw_rect(Rect2(-span_w * 0.5, top_y + float(b) * band_h, span_w, band_h + 2.5), band_col, true)
+	# 1. Painted sunlit tidepool background covering the visible viewport cleanly with gentle parallax
+	if _OCEAN_BG_TEX != null:
+		var tex_sz: Vector2 = _OCEAN_BG_TEX.get_size()
+		var aspect: float = tex_sz.x / maxf(1.0, tex_sz.y)
+		# Sized generously (~1080 x 2337) so edges never clip even at 0.70 zoom or during 1.2s zoom-out
+		var bg_h: float = 2340.0
+		var bg_w: float = maxf(1080.0, bg_h * aspect)
+		var bg_size := Vector2(bg_w, bg_h)
+		# Gentle parallax relative to world origin while keeping camera comfortably centered inside the image
+		var parallax_offset: Vector2 = -_camera_pos * 0.15
+		parallax_offset.x = clampf(parallax_offset.x, -160.0, 160.0)
+		parallax_offset.y = clampf(parallax_offset.y, -260.0, 260.0)
+		var bg_center: Vector2 = _camera_pos + parallax_offset
+		var bg_rect := Rect2(bg_center - bg_size * 0.5, bg_size)
+		draw_texture_rect(_OCEAN_BG_TEX, bg_rect, false, Color.WHITE)
 
-	# Luminous sunlit seafoam lagoon blooms near the northern shallow half
-	draw_circle(Vector2(0.0, -_arena_radius * 0.54), _arena_radius * 0.80, Color(ArtPalette.S1_SUNLIT_EMERALD.r, ArtPalette.S1_SUNLIT_EMERALD.g, ArtPalette.S1_SUNLIT_EMERALD.b, 0.20))
-	draw_circle(Vector2(-_arena_radius * 0.18, -_arena_radius * 0.82), _arena_radius * 0.56, Color(0.76, 1.0, 0.96, 0.22))
-	draw_circle(Vector2(_arena_radius * 0.22, -_arena_radius * 0.72), _arena_radius * 0.44, Color(1.0, 0.97, 0.78, 0.10))
-	# Gentle deep sea-teal depth vignette at southern end (still clear, never murky black)
-	draw_circle(Vector2(0.0, _arena_radius * 0.64), _arena_radius * 0.72, Color(0.03, 0.19, 0.28, 0.22))
-
-	# 1.5 Distant Depth-of-Field Giant Creature Silhouettes (classic Spore Cell Stage scale illusion!)
+	# 2. Two subtle distant drifting _SILHOUETTE_LEVIATHAN silhouettes for classic Spore depth scale
 	_draw_deep_silhouettes()
 
-	# Soft sandy-aqua seabed depth contour arcs
-	draw_arc(Vector2.ZERO, _arena_radius * 0.76, 0.0, TAU, 72, Color(0.78, 0.99, 1.0, 0.08), 3.0, true)
-	draw_arc(Vector2.ZERO, _arena_radius * 0.46, 0.0, TAU, 60, Color(0.84, 1.0, 0.98, 0.09), 2.5, true)
-
-	# 2. Procedural water-surface refraction caustic light pools (warm golden-white at north, cool aqua below)
-	for cc in _caustic_cells:
-		var dir: Vector2 = cc["dir"]
-		var d_frac: float = float(cc["dist_frac"])
-		var ph: float = float(cc["phase"])
-		var drift := Vector2(sin(_anim_t * 0.58 + ph) * 26.0, cos(_anim_t * 0.46 + ph * 1.3) * 18.0)
-		var p: Vector2 = dir * (_arena_radius * d_frac) + drift
-		var depth_f: float = clampf(1.0 - (p.y + _arena_radius) / (_arena_radius * 2.0), 0.26, 1.0)
-		var rx: float = float(cc["rx"]) * (0.88 + 0.16 * sin(_anim_t * 0.95 + ph))
-		var ry: float = float(cc["ry"]) * (0.88 + 0.16 * cos(_anim_t * 0.82 + ph))
-		var rot: float = float(cc["rot"]) + sin(_anim_t * 0.34 + ph) * 0.18
-		var cpts: PackedVector2Array = SupercellDraw.make_ellipse_points(p, rx, ry, 16, rot)
-		var ring_pts := PackedVector2Array(cpts)
-		ring_pts.append(cpts[0])
-		var ccol: Color = ArtPalette.S1_SUNBEAM_GOLD.lerp(ArtPalette.S1_CAUSTIC_GLOW, 1.0 - depth_f)
-		draw_colored_polygon(cpts, Color(ccol.r, ccol.g, ccol.b, 0.048 * depth_f))
-		draw_polyline(ring_pts, Color(ccol.r, ccol.g, ccol.b, 0.12 * depth_f), 1.8, true)
-
-	# Drifting faint golden-aqua DNA double-helix silhouettes in deep background
-	for h in range(4):
-		var fh: float = float(h)
-		var ang: float = fh * PI * 0.5 + 0.4
-		var center: Vector2 = Vector2(cos(ang), sin(ang)) * (_arena_radius * 0.46)
-		center += Vector2(sin(_anim_t * 0.38 + fh) * 18.0, cos(_anim_t * 0.32 + fh) * 14.0)
-		_draw_bg_dna_silhouette(center, 66.0, ang + 0.6 + sin(_anim_t * 0.28 + fh) * 0.15)
-
-	# Gentle sunlit caustic ripple rings
-	for r in range(4):
-		var phase: float = fmod(_anim_t * 0.19 + float(r) * 0.25, 1.0)
-		var ring_r: float = lerpf(60.0, _arena_radius * 0.94, phase)
-		var alpha: float = sin(phase * PI) * 0.10
-		draw_arc(Vector2.ZERO, ring_r, 0.0, TAU, 56, Color(0.86, 1.0, 0.98, alpha), 2.4, true)
-
-	# 3. Ocean Current Streams (delicate organic flowing water ribbons & tiny drifting current bubbles)
+	# 3. Ocean Current Streams (ultra-subtle delicate glowing flowing motes/sparkles — zero harsh arrows/lines!)
 	var currents: Array = _extra_state.get("currents", _DEFAULT_CURRENTS)
 	if currents.is_empty():
 		currents = _DEFAULT_CURRENTS
@@ -312,7 +270,7 @@ func _draw_stage1_tidepool() -> void:
 		if c_item is Dictionary:
 			_draw_ocean_current(c_item as Dictionary)
 
-	# 4. Soft Translucent Kelp Forest Patches (6 airy emerald/sage shelter zones)
+	# 4. Soft Translucent Kelp Stealth Rings (no clunky dark kelp sticks over the painted kelp!)
 	var kelp_patches: Array = _extra_state.get("kelp_patches", _DEFAULT_KELP_PATCHES)
 	if kelp_patches.is_empty():
 		kelp_patches = _DEFAULT_KELP_PATCHES
@@ -327,7 +285,7 @@ func _draw_stage1_tidepool() -> void:
 			k_pos = kp
 		_draw_kelp_patch(k_pos, k_rad, k_idx)
 
-	# 5. Diagonal Tyndall Sunbeam Zones (soft luminous sunlit pools with gentle golden caustic rings)
+	# 5. Soft Golden Caustic Sunbeam Pools (photosynthesis zones stay clearly readable)
 	var sunbeams: Array = _extra_state.get("sunbeams", _DEFAULT_SUNBEAMS)
 	if sunbeams.is_empty():
 		sunbeams = _DEFAULT_SUNBEAMS
@@ -336,152 +294,75 @@ func _draw_stage1_tidepool() -> void:
 		if sb is Dictionary:
 			_draw_sunbeam_zone(sb as Dictionary, s_idx)
 
-	# 6. Northern Sunlit Shore (warm sandy beach with lapping aqua foam & golden beacon when landfall_ready)
+	# 6. Northern Sunlit Shore (golden beacon ONLY when landfall_ready == true + subtle warm halo)
 	var default_shore: Vector2 = _DEFAULT_SHORE_POS if _arena_radius >= 700.0 else Vector2(0.0, -_arena_radius * 0.89)
 	var shore_pos: Vector2 = _extra_state.get("shore_pos", default_shore)
 	var shore_r: float = float(_extra_state.get("shore_radius", _DEFAULT_SHORE_RADIUS))
 	var landfall_ready: bool = bool(_extra_state.get("landfall_ready", false))
 	_draw_northern_shore(shore_pos, shore_r, landfall_ready)
 
-	# 7. Parallax depth plankton motes (soft sunlit dust)
-	for mote in _plankton_motes:
+	# 7. Very subtle drifting plankton motes
+	for i in range(0, _plankton_motes.size(), 2):
+		var mote: Dictionary = _plankton_motes[i]
 		var base_p: Vector2 = mote["pos"]
 		var par: float = float(mote["parallax"])
 		var ph: float = float(mote["phase"])
 		var p: Vector2 = base_p - _camera_pos * par + Vector2(sin(_anim_t * 0.7 + ph) * 10.0, cos(_anim_t * 0.55 + ph) * 8.0)
 		if p.length() < _arena_radius * 1.15:
-			var tw: float = 0.24 + 0.22 * sin(_anim_t * 1.9 + ph)
+			var tw: float = 0.14 + 0.14 * sin(_anim_t * 1.9 + ph)
 			var t_id: int = int(mote["tint"])
 			var mc: Color = ArtPalette.S1_SUNLIT_EMERALD if t_id == 0 else (ArtPalette.S1_CAUSTIC_GLOW if t_id == 1 else ArtPalette.S1_SUNBEAM_GOLD)
 			mc.a = tw
-			draw_circle(p, float(mote["size"]) * 1.1, mc)
+			draw_circle(p, float(mote["size"]) * 0.95, mc)
 
-	# 8. Subtle parallax bokeh bubbles (delicate glass spheres)
-	for b in _bubbles:
+	# 8. Very subtle drifting bokeh bubbles
+	for i in range(0, _bubbles.size(), 2):
+		var b: Dictionary = _bubbles[i]
 		var dir: Vector2 = b["dir"]
 		var base: Vector2 = dir * (_arena_radius * float(b["dist_frac"]))
-		var rad: float = float(b["radius"])
+		var rad: float = float(b["radius"]) * 0.85
 		var spd: float = float(b["speed"])
 		var ph: float = float(b["phase"])
 		var drift := Vector2(sin(_anim_t * 0.68 + ph) * 16.0, -fmod(_anim_t * spd + ph * 45.0, 150.0) + 75.0)
 		var p: Vector2 = base + drift - _camera_pos * 0.06
 		if p.length() < _arena_radius + 70.0:
-			draw_circle(p, rad, Color(0.84, 0.99, 1.0, 0.11))
-			draw_arc(p, rad, 0.0, TAU, 18, Color(0.92, 1.0, 1.0, 0.30), 1.2, true)
-			draw_circle(p + Vector2(-rad * 0.32, -rad * 0.34), maxf(1.2, rad * 0.24), Color(1.0, 1.0, 1.0, 0.56))
+			draw_circle(p, rad, Color(0.86, 0.99, 1.0, 0.07))
+			draw_arc(p, rad, 0.0, TAU, 16, Color(0.94, 1.0, 1.0, 0.18), 1.0, true)
+			draw_circle(p + Vector2(-rad * 0.30, -rad * 0.32), maxf(1.0, rad * 0.22), Color(1.0, 1.0, 1.0, 0.36))
 
-	# 9. Soft reef rim & decorative pastel corals/stones outside arena_radius (leaving northern shore clear!)
-	draw_arc(Vector2.ZERO, _arena_radius + 16.0, 0.0, TAU, 88, Color(ArtPalette.S1_REEF.r, ArtPalette.S1_REEF.g, ArtPalette.S1_REEF.b, 0.72), 30.0, true)
-	for st in _reef_stones:
-		var a: float = float(st["angle"])
-		var dir := Vector2(cos(a), sin(a))
-		if dir.y < -0.92 and absf(dir.x) < 0.30:
-			continue
-		var r_off: float = float(st["r_off"])
-		var sr: float = float(st["radius"])
-		var p: Vector2 = dir * (_arena_radius + r_off + sr * 0.45)
-		var ck: int = int(st["coral_kind"])
-		var col: Color = ArtPalette.S1_CORAL_PINK if ck == 0 else (ArtPalette.S1_CORAL_ORANGE if ck == 3 else ArtPalette.S1_REEF_TOP)
-		SupercellDraw.draw_outlined_circle(self, p, sr, col, ArtPalette.SOFT_OUTLINE_OCEAN, 1.6, true)
-
-	# Delicate luminous aqua perimeter ring (no harsh dotted lines)
-	draw_arc(Vector2.ZERO, _arena_radius, 0.0, TAU, 96, Color(0.76, 0.99, 1.0, 0.38), 3.2, true)
-	draw_arc(Vector2.ZERO, _arena_radius - 10.0, 0.0, TAU, 96, Color(1.0, 1.0, 1.0, 0.14), 1.4, true)
+	# Ultra-delicate arena edge shimmer (keeps painted seabed uncluttered)
+	draw_arc(Vector2.ZERO, _arena_radius, 0.0, TAU, 96, Color(0.80, 0.99, 1.0, 0.16), 2.0, true)
 
 
 func _draw_deep_silhouettes() -> void:
-	# 4 graceful blurred/low-alpha giant creature silhouettes drifting deep beneath the caustics
+	if _SILHOUETTE_LEVIATHAN == null:
+		return
+	var tex_sz: Vector2 = _SILHOUETTE_LEVIATHAN.get_size()
+	if tex_sz.x <= 0.0 or tex_sz.y <= 0.0:
+		return
 	var silhouettes: Array[Dictionary] = [
-		{"kind": "whale", "base": Vector2(-380.0, -210.0), "vel": Vector2(18.0, 3.0), "scale": 1.38, "parallax": 0.24, "alpha": 0.10, "phase": 0.0},
-		{"kind": "manta", "base": Vector2(290.0, -90.0), "vel": Vector2(-14.0, 5.0), "scale": 1.12, "parallax": 0.20, "alpha": 0.11, "phase": 1.7},
-		{"kind": "leviathan", "base": Vector2(-120.0, 340.0), "vel": Vector2(11.0, -2.5), "scale": 1.55, "parallax": 0.28, "alpha": 0.09, "phase": 3.1},
-		{"kind": "manta", "base": Vector2(-520.0, 220.0), "vel": Vector2(16.0, -4.0), "scale": 0.92, "parallax": 0.18, "alpha": 0.10, "phase": 4.4},
+		{"base": Vector2(-340.0, -180.0), "vel": Vector2(14.0, 2.2), "len": 320.0, "parallax": 0.22, "alpha": 0.14, "phase": 0.0},
+		{"base": Vector2(260.0, 260.0), "vel": Vector2(-11.0, -1.8), "len": 250.0, "parallax": 0.18, "alpha": 0.14, "phase": 2.4},
 	]
-	var wrap_span: float = _arena_radius * 2.4
-	var sil_col_base := Color(0.04, 0.22, 0.34, 1.0)
+	var wrap_span: float = _arena_radius * 2.5
 	for sh in silhouettes:
 		var base: Vector2 = sh["base"]
 		var vel: Vector2 = sh["vel"]
-		var sc: float = float(sh["scale"])
+		var target_len: float = float(sh["len"])
 		var par: float = float(sh["parallax"])
 		var alpha: float = float(sh["alpha"])
 		var ph: float = float(sh["phase"])
 		var px: float = fposmod(base.x + _anim_t * vel.x + wrap_span * 0.5, wrap_span) - wrap_span * 0.5
 		var py: float = fposmod(base.y + _anim_t * vel.y + wrap_span * 0.5, wrap_span) - wrap_span * 0.5
 		var center: Vector2 = Vector2(px, py) - _camera_pos * par
-		var rot: float = vel.angle() + sin(_anim_t * 0.42 + ph) * 0.06
-		var fwd := Vector2(cos(rot), sin(rot))
-		var right := Vector2(-fwd.y, fwd.x)
-		var col := Color(sil_col_base.r, sil_col_base.g, sil_col_base.b, alpha)
-		var halo := Color(sil_col_base.r, sil_col_base.g, sil_col_base.b, alpha * 0.45)
-
-		match String(sh["kind"]):
-			"whale":
-				var r: float = 82.0 * sc
-				var wag: float = sin(_anim_t * 0.85 + ph) * (r * 0.22)
-				# Soft DOF outer blur pass
-				draw_colored_polygon(SupercellDraw.make_ellipse_points(center, r * 1.48, r * 0.58, 18, rot), halo)
-				draw_colored_polygon(SupercellDraw.make_ellipse_points(center, r * 1.32, r * 0.48, 18, rot), col)
-				# Broad gentle flippers
-				for sd in [-1.0, 1.0]:
-					var fin := PackedVector2Array([
-						center + fwd * (r * 0.24) + right * (sd * r * 0.36),
-						center - fwd * (r * 0.12) + right * (sd * r * 1.02),
-						center - fwd * (r * 0.38) + right * (sd * r * 0.32),
-					])
-					draw_colored_polygon(fin, col)
-				# Flowing tail peduncle & wide whale fluke
-				var t_end: Vector2 = center - fwd * (r * 1.85) + right * wag
-				draw_line(center - fwd * (r * 0.85), t_end, col, r * 0.34, true)
-				for sd in [-1.0, 1.0]:
-					var fluke := PackedVector2Array([
-						t_end + fwd * (r * 0.12),
-						t_end - fwd * (r * 0.48) + right * (sd * r * 0.72),
-						t_end - fwd * (r * 0.22) + right * (sd * r * 0.14),
-					])
-					draw_colored_polygon(fluke, col)
-			"manta":
-				var r: float = 68.0 * sc
-				var flap: float = sin(_anim_t * 1.15 + ph) * (r * 0.14)
-				var wing_l := PackedVector2Array([
-					center + fwd * (r * 0.72),
-					center - fwd * (r * 0.08) + right * (r * 1.68) + fwd * flap,
-					center - fwd * (r * 0.68) + right * (r * 0.24),
-					center - fwd * (r * 0.42),
-				])
-				var wing_r := PackedVector2Array([
-					center + fwd * (r * 0.72),
-					center - fwd * (r * 0.42),
-					center - fwd * (r * 0.68) - right * (r * 0.24),
-					center - fwd * (r * 0.08) - right * (r * 1.68) + fwd * flap,
-				])
-				draw_colored_polygon(SupercellDraw.make_ellipse_points(center, r * 0.95, r * 1.55, 16, rot), halo)
-				draw_colored_polygon(wing_l, col)
-				draw_colored_polygon(wing_r, col)
-				# Long graceful trailing whip tail
-				var whip := PackedVector2Array()
-				for k in range(6):
-					var fk: float = float(k) / 5.0
-					whip.append(center - fwd * (r * (0.45 + fk * 1.85)) + right * (sin(_anim_t * 1.5 + ph - fk * 3.0) * r * 0.20 * fk))
-				draw_polyline(whip, col, 6.0 * sc, true)
-			"leviathan":
-				var seg_prev: Vector2 = center + fwd * (95.0 * sc)
-				for seg in range(7):
-					var fs: float = float(seg) / 6.0
-					var sway: float = sin(_anim_t * 0.78 + ph - fs * 4.2) * (36.0 * sc)
-					var sp: Vector2 = center + fwd * (lerpf(95.0, -210.0, fs) * sc) + right * sway
-					var sr: float = lerpf(40.0, 14.0, fs) * sc
-					draw_circle(sp, sr * 1.32, halo)
-					draw_line(seg_prev, sp, col, sr * 1.65, true)
-					if seg == 1 or seg == 3:
-						for sd in [-1.0, 1.0]:
-							var fin := PackedVector2Array([
-								sp + right * (sd * sr * 0.5),
-								sp - fwd * (sr * 0.6) + right * (sd * sr * 2.1),
-								sp - fwd * (sr * 1.1) + right * (sd * sr * 0.4),
-							])
-							draw_colored_polygon(fin, col)
-					seg_prev = sp
+		var rot: float = vel.angle() + sin(_anim_t * 0.36 + ph) * 0.05
+		var flip_y: float = -1.0 if cos(rot) < -0.05 else 1.0
+		var longest: float = maxf(tex_sz.x, tex_sz.y)
+		var draw_sz: Vector2 = tex_sz * (target_len / longest)
+		var tint := Color(0.06, 0.28, 0.38, alpha)
+		draw_set_transform(center, rot, Vector2(1.0, flip_y))
+		draw_texture_rect(_SILHOUETTE_LEVIATHAN, Rect2(-draw_sz * 0.5, draw_sz), false, tint)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 func _draw_ocean_current(cur: Dictionary) -> void:
@@ -496,191 +377,79 @@ func _draw_ocean_current(cur: Dictionary) -> void:
 	var perp: Vector2 = Vector2(-dir.y, dir.x)
 	var half_w: float = width * 0.5
 
-	# Soft feathered translucent aqua channel wash (zero hard boxy edges)
-	var outer_ribbon := PackedVector2Array([
-		p0 + perp * (half_w * 1.12),
-		p1 + perp * (half_w * 1.12),
-		p1 - perp * (half_w * 1.12),
-		p0 - perp * (half_w * 1.12),
-	])
-	var inner_ribbon := PackedVector2Array([
-		p0 + perp * (half_w * 0.66),
-		p1 + perp * (half_w * 0.66),
-		p1 - perp * (half_w * 0.66),
-		p0 - perp * (half_w * 0.66),
-	])
-	draw_colored_polygon(outer_ribbon, Color(ArtPalette.S1_CURRENT_FLOW.r, ArtPalette.S1_CURRENT_FLOW.g, ArtPalette.S1_CURRENT_FLOW.b, 0.055))
-	draw_colored_polygon(inner_ribbon, Color(0.88, 1.0, 1.0, 0.065))
-
-	# Delicate organic flowing water ribbons drifting along the stream (NO sharp chevron arrows!)
-	for lane_idx in range(4):
-		var lane: float = lerpf(-0.62, 0.62, float(lane_idx) / 3.0)
-		var pts := PackedVector2Array()
-		var segs: int = 24
-		var phase_off: float = float(lane_idx) * 1.45
-		for s in range(segs + 1):
-			var frac: float = float(s) / float(segs)
-			var wave: float = sin(frac * TAU * 2.2 - _anim_t * 3.1 + phase_off) * (6.8 + float(lane_idx % 2) * 2.2)
-			pts.append(p0 + dir * (frac * length) + perp * (lane * half_w * 0.90 + wave))
-		var line_a: float = 0.20 if (lane_idx == 1 or lane_idx == 2) else 0.12
-		var line_w: float = 3.2 if (lane_idx == 1 or lane_idx == 2) else 2.0
-		draw_polyline(pts, Color(0.88, 1.0, 1.0, line_a), line_w, true)
-
-	# Soft translucent drifting silk-ribbons & tiny pearlescent stream bubbles
-	var streak_count: int = maxi(5, int(length / 120.0))
-	for c in range(streak_count):
+	# Delicate glowing flowing motes & sparkles along current path (no harsh geometric lines or arrows)
+	var mote_count: int = maxi(8, int(length / 86.0))
+	for c in range(mote_count):
 		var fc: float = float(c)
-		var phase: float = fmod(fc / float(streak_count) + _anim_t * 0.24, 1.0)
+		var phase: float = fmod(fc / float(mote_count) + _anim_t * 0.26, 1.0)
 		var fade: float = sin(phase * PI)
-		var lat: float = sin(fc * 2.7 + _anim_t * 0.9) * (half_w * 0.60)
+		var lat: float = sin(fc * 2.3 + _anim_t * 1.1) * (half_w * 0.68)
 		var cp: Vector2 = p0 + dir * (phase * length) + perp * lat
-		var ribbon_pts := PackedVector2Array()
-		for k in range(6):
-			var fk: float = float(k) / 5.0
-			var w: float = sin(fk * PI + _anim_t * 3.5 + fc) * 3.8
-			ribbon_pts.append(cp - dir * (fk * 54.0) + perp * w)
-		draw_polyline(ribbon_pts, Color(0.92, 1.0, 1.0, 0.28 * fade), 2.8, true)
-		# Tiny pearlescent drifting current bubble
-		var bp: Vector2 = cp + dir * 10.0 + perp * (cos(fc * 3.1) * half_w * 0.28)
-		var br: float = 2.6 + fmod(fc * 1.3, 2.4)
-		draw_circle(bp, br, Color(0.92, 1.0, 1.0, 0.26 * fade))
-		draw_arc(bp, br, 0.0, TAU, 10, Color(1.0, 1.0, 1.0, 0.42 * fade), 0.9, true)
+		var mr: float = 1.9 + fmod(fc * 1.1, 2.0)
+		draw_circle(cp, mr * 2.2, Color(0.68, 0.98, 1.0, 0.09 * fade))
+		draw_circle(cp, mr, Color(0.92, 1.0, 1.0, 0.34 * fade))
+		if c % 3 == 0:
+			var trail_p: Vector2 = cp - dir * 10.0
+			draw_circle(trail_p, mr * 0.65, Color(0.82, 1.0, 1.0, 0.18 * fade))
 
 
 func _draw_kelp_patch(center: Vector2, radius: float, seed_idx: int) -> void:
-	# Airy translucent emerald/sage shelter halo (zero heavy cartoon outline!)
-	draw_circle(center, radius * 1.06, Color(ArtPalette.S1_KELP_HALO.r, ArtPalette.S1_KELP_HALO.g, ArtPalette.S1_KELP_HALO.b, 0.14))
-	draw_circle(center, radius * 0.78, Color(ArtPalette.S1_KELP_MID.r, ArtPalette.S1_KELP_MID.g, ArtPalette.S1_KELP_MID.b, 0.18))
-	draw_arc(center, radius, 0.0, TAU, 36, Color(ArtPalette.S1_KELP_LIGHT.r, ArtPalette.S1_KELP_LIGHT.g, ArtPalette.S1_KELP_LIGHT.b, 0.24), 1.8, true)
-
-	# Smooth soft seabed moss stones anchoring the kelp patch
-	for r_i in range(3):
-		var ra: float = float(seed_idx) * 1.4 + float(r_i) * 2.1
-		var rp: Vector2 = center + Vector2(cos(ra) * radius * 0.28, sin(ra) * radius * 0.24 + radius * 0.18)
-		SupercellDraw.draw_outlined_ellipse(self, rp, 13.0, 8.2, ra * 0.2, Color(0.11, 0.40, 0.44, 0.62), ArtPalette.SOFT_OUTLINE_OCEAN, 1.1, false)
-
-	# 8 layered translucent swaying emerald/sage kelp fronds with soft backlit rim highlights
-	var frond_count: int = 8
-	for f in range(frond_count):
-		var ff: float = float(f)
-		var base_ang: float = float(seed_idx) * 0.9 + TAU * ff / float(frond_count)
-		var base_dist: float = radius * (0.18 + fmod(ff * 0.29, 0.46))
-		var anchor: Vector2 = center + Vector2(cos(base_ang) * base_dist, sin(base_ang) * base_dist * 0.72 + radius * 0.22)
-		var height: float = radius * (0.62 + fmod(ff * 0.19, 0.42))
-		var phase: float = float(seed_idx) * 1.7 + ff * 0.85
-		var col: Color = ArtPalette.S1_KELP_LIGHT if (f % 3 == 0) else (ArtPalette.S1_KELP_MID if (f % 2 == 0) else ArtPalette.S1_KELP_DARK)
-		var leaf_col := Color(col.r, col.g, col.b, 0.56)
-		var rim_col := Color(0.84, 1.0, 0.92, 0.42)
-
-		var stem := PackedVector2Array()
-		var segs: int = 6
-		for s in range(segs):
-			var t: float = float(s) / float(segs - 1)
-			var sway: float = sin(_anim_t * 1.9 + phase - t * 2.0) * (15.0 * t)
-			var pt: Vector2 = anchor + Vector2(sway, -height * t)
-			stem.append(pt)
-			# Airy translucent kelp blades with soft backlit rim highlight
-			if s >= 2 and s < segs - 1:
-				var leaf_side: float = 1.0 if (s % 2 == 0) else -1.0
-				var leaf_c: Vector2 = pt + Vector2(leaf_side * 9.5, -2.0)
-				var lrot: float = leaf_side * 0.35 + sway * 0.015
-				var lpts: PackedVector2Array = SupercellDraw.make_ellipse_points(leaf_c, 10.5, 4.4, 12, lrot)
-				draw_colored_polygon(lpts, leaf_col)
-				draw_line(leaf_c - Vector2(cos(lrot), sin(lrot)) * 6.5, leaf_c + Vector2(cos(lrot), sin(lrot)) * 6.5, rim_col, 1.2, true)
-
-		# Soft layered translucent stalk + sunlit rim highlight (no heavy black stroke)
-		draw_polyline(stem, Color(0.06, 0.28, 0.26, 0.28), 5.6, true)
-		draw_polyline(stem, Color(col.r, col.g, col.b, 0.62), 3.6, true)
-		draw_polyline(stem, rim_col, 1.2, true)
+	# Soft translucent emerald stealth glow (zero clunky sticks over the painted kelp!)
+	var pulse: float = 0.88 + 0.12 * sin(_anim_t * 1.9 + float(seed_idx) * 1.3)
+	draw_circle(center, radius * 1.02, Color(0.18, 0.78, 0.56, 0.08 * pulse))
+	draw_circle(center, radius * 0.72, Color(0.24, 0.86, 0.62, 0.07 * pulse))
+	draw_arc(center, radius * 0.94, 0.0, TAU, 36, Color(0.46, 0.96, 0.74, 0.16 * pulse), 1.6, true)
 
 
 func _draw_sunbeam_zone(sb: Dictionary, idx: int) -> void:
 	var pos: Vector2 = sb.get("pos", Vector2.ZERO)
 	var rad: float = float(sb.get("radius", 115.0))
-	var sway: float = sin(_anim_t * 0.68 + float(idx) * 1.5) * 16.0
-	var pulse: float = 0.88 + 0.12 * sin(_anim_t * 2.1 + float(idx) * 1.2)
+	var pulse: float = 0.88 + 0.12 * sin(_anim_t * 2.0 + float(idx) * 1.2)
 
-	# Diagonal Tyndall sunbeam shaft streaming down from upper-left ocean surface
-	var top_origin: Vector2 = pos + Vector2(-210.0 + sway, -430.0)
-	var outer_shaft := PackedVector2Array([
-		top_origin + Vector2(-rad * 0.66, 0.0),
-		top_origin + Vector2(rad * 0.66, 0.0),
-		pos + Vector2(rad * 1.06, 18.0),
-		pos + Vector2(-rad * 1.06, 18.0),
-	])
-	var inner_shaft := PackedVector2Array([
-		top_origin + Vector2(-rad * 0.30, 0.0),
-		top_origin + Vector2(rad * 0.30, 0.0),
-		pos + Vector2(rad * 0.56, 8.0),
-		pos + Vector2(-rad * 0.56, 8.0),
-	])
-	draw_colored_polygon(outer_shaft, Color(ArtPalette.S1_SUNBEAM_GOLD.r, ArtPalette.S1_SUNBEAM_GOLD.g, ArtPalette.S1_SUNBEAM_GOLD.b, 0.095 * pulse))
-	draw_colored_polygon(inner_shaft, Color(1.0, 0.99, 0.90, 0.12 * pulse))
+	# Soft luminous golden caustic pool on seabed (clear photosynthesis readability without harsh lines)
+	draw_circle(pos, rad * 1.04, Color(ArtPalette.S1_SUNBEAM_GOLD.r, ArtPalette.S1_SUNBEAM_GOLD.g, ArtPalette.S1_SUNBEAM_GOLD.b, 0.11 * pulse))
+	draw_circle(pos, rad * 0.68, Color(1.0, 0.97, 0.82, 0.13 * pulse))
 
-	# Soft luminous sunlit pool on seabed (no harsh dotted outlines)
-	draw_circle(pos, rad * 1.08, Color(ArtPalette.S1_SUNBEAM_GOLD.r, ArtPalette.S1_SUNBEAM_GOLD.g, ArtPalette.S1_SUNBEAM_GOLD.b, 0.14 * pulse))
-	draw_circle(pos, rad * 0.72, Color(0.90, 1.0, 0.94, 0.17 * pulse))
+	# Gentle animated golden caustic ring
+	var rp: float = fmod(_anim_t * 0.28 + float(idx) * 0.25, 1.0)
+	var cr: float = lerpf(rad * 0.28, rad * 0.96, rp)
+	var ca: float = sin(rp * PI) * 0.22
+	draw_arc(pos, cr, 0.0, TAU, 36, Color(1.0, 0.96, 0.74, ca), 1.8, true)
 
-	# Gentle animated golden caustic rings inside the sunbeam pool
-	for r_i in range(2):
-		var rp: float = fmod(_anim_t * 0.32 + float(r_i) * 0.5 + float(idx) * 0.2, 1.0)
-		var cr: float = lerpf(rad * 0.24, rad * 0.98, rp)
-		var ca: float = sin(rp * PI) * 0.34
-		draw_arc(pos, cr, 0.0, TAU, 40, Color(1.0, 0.97, 0.78, ca), 2.2, true)
-
-	draw_arc(pos, rad, 0.0, TAU, 44, Color(1.0, 0.95, 0.68, 0.28 * pulse), 1.6, true)
-
-	# Rising sunlit sparkles inside the beam
-	for sp in range(5):
-		var sp_phase: float = fmod(_anim_t * 0.42 + float(sp) * 0.2 + float(idx) * 0.31, 1.0)
-		var sx: float = cos(float(sp) * 2.4 + float(idx)) * rad * 0.58 + sin(_anim_t * 1.6 + float(sp)) * 8.0
-		var sy: float = lerpf(rad * 0.35, -rad * 0.55, sp_phase)
-		var sa: float = sin(sp_phase * PI) * 0.72
-		draw_circle(pos + Vector2(sx, sy), 2.8, Color(1.0, 0.99, 0.84, sa))
+	# Soft rising sunlit sparkles inside the pool
+	for sp in range(4):
+		var sp_phase: float = fmod(_anim_t * 0.38 + float(sp) * 0.25 + float(idx) * 0.31, 1.0)
+		var sx: float = cos(float(sp) * 2.4 + float(idx)) * rad * 0.56 + sin(_anim_t * 1.5 + float(sp)) * 7.0
+		var sy: float = lerpf(rad * 0.32, -rad * 0.50, sp_phase)
+		var sa: float = sin(sp_phase * PI) * 0.55
+		draw_circle(pos + Vector2(sx, sy), 2.4, Color(1.0, 0.98, 0.82, sa))
 
 
 func _draw_northern_shore(pos: Vector2, rad: float, landfall_ready: bool) -> void:
-	# Shallow sunlit turquoise reef shelf
-	draw_circle(pos, rad * 1.44, Color(ArtPalette.S1_SUNLIT_EMERALD.r, ArtPalette.S1_SUNLIT_EMERALD.g, ArtPalette.S1_SUNLIT_EMERALD.b, 0.26))
+	# Subtle warm sunlit halo always hinting at the northern sunlit shallows
+	var warm_pulse: float = 0.88 + 0.12 * sin(_anim_t * 2.6)
+	draw_circle(pos, rad * 1.15, Color(1.0, 0.92, 0.66, 0.09 * warm_pulse))
 
-	# Warm golden sandy beach bank (curved layered sand ellipses with soft aqua edge)
-	SupercellDraw.draw_outlined_ellipse(self, pos + Vector2(0.0, -28.0), rad * 1.24, rad * 0.74, 0.0, ArtPalette.S1_SHORE_SAND, Color(0.14, 0.54, 0.64, 0.36), 2.0, false)
-	var inner_sand: PackedVector2Array = SupercellDraw.make_ellipse_points(pos + Vector2(0.0, -40.0), rad * 0.98, rad * 0.54, 24, 0.0)
-	draw_colored_polygon(inner_sand, ArtPalette.S1_SHORE_SAND_LIGHT)
+	if not landfall_ready:
+		return
 
-	# Small coastal pebbles & coral starfish on the sandbar
-	SupercellDraw.draw_outlined_circle(self, pos + Vector2(-rad * 0.52, -46.0), 8.2, Color("#E2E8F0"), ArtPalette.SOFT_OUTLINE_OCEAN, 1.3, true)
-	SupercellDraw.draw_outlined_circle(self, pos + Vector2(rad * 0.48, -50.0), 6.8, Color("#F1F5F9"), ArtPalette.SOFT_OUTLINE_OCEAN, 1.2, true)
-	SupercellDraw.draw_star(self, pos + Vector2(rad * 0.26, -34.0), 9.0, 4.2, 5, ArtPalette.S1_CORAL_ORANGE, ArtPalette.SOFT_OUTLINE_OCEAN, 1.2, 0.3)
-
-	# Gentle animated lapping shoreline aqua foam arcs
-	for w in range(3):
-		var wave_p: float = fmod(_anim_t * 0.38 + float(w) * 0.33, 1.0)
-		var wave_r: float = lerpf(rad * 0.78, rad * 1.22, wave_p)
-		var wave_a: float = sin(wave_p * PI) * 0.62
-		draw_arc(pos + Vector2(0.0, -24.0), wave_r, 0.22, PI - 0.22, 32, Color(ArtPalette.S1_SHORE_FOAM.r, ArtPalette.S1_SHORE_FOAM.g, ArtPalette.S1_SHORE_FOAM.b, wave_a), 3.2, true)
-
+	# Golden beacon ONLY when landfall_ready == true
 	var font: Font = UITheme.get_bold_font()
-	if landfall_ready:
-		# Luminous sunlit golden beacon calling the Ocean Sovereign to step onto land
-		var pulse: float = 0.86 + 0.14 * sin(_anim_t * 4.5)
-		draw_circle(pos, rad * (1.18 * pulse), Color(ArtPalette.S1_SHORE_BEACON.r, ArtPalette.S1_SHORE_BEACON.g, ArtPalette.S1_SHORE_BEACON.b, 0.24))
-		draw_circle(pos, rad * 0.76, Color(ArtPalette.S1_SUNLIT_EMERALD.r, ArtPalette.S1_SUNLIT_EMERALD.g, ArtPalette.S1_SUNLIT_EMERALD.b, 0.26))
+	var pulse: float = 0.86 + 0.14 * sin(_anim_t * 4.5)
+	draw_circle(pos, rad * (1.22 * pulse), Color(ArtPalette.S1_SHORE_BEACON.r, ArtPalette.S1_SHORE_BEACON.g, ArtPalette.S1_SHORE_BEACON.b, 0.24))
+	draw_circle(pos, rad * 0.78, Color(ArtPalette.S1_SUNLIT_EMERALD.r, ArtPalette.S1_SUNLIT_EMERALD.g, ArtPalette.S1_SUNLIT_EMERALD.b, 0.20))
 
-		for b in range(3):
-			var bp: float = fmod(_anim_t * 0.68 + float(b) * 0.33, 1.0)
-			var br: float = lerpf(rad * 0.35, rad * 1.50, bp)
-			var ba: float = (1.0 - bp) * 0.82
-			var bcol: Color = ArtPalette.S1_SHORE_BEACON if (b % 2 == 0) else ArtPalette.S1_SUNLIT_EMERALD
-			bcol.a = ba
-			draw_arc(pos, br, 0.0, TAU, 48, bcol, 3.6 * (1.0 - bp * 0.4), true)
+	for b in range(3):
+		var bp: float = fmod(_anim_t * 0.68 + float(b) * 0.33, 1.0)
+		var br: float = lerpf(rad * 0.35, rad * 1.48, bp)
+		var ba: float = (1.0 - bp) * 0.78
+		var bcol: Color = ArtPalette.S1_SHORE_BEACON if (b % 2 == 0) else ArtPalette.S1_SUNLIT_EMERALD
+		bcol.a = ba
+		draw_arc(pos, br, 0.0, TAU, 44, bcol, 3.2 * (1.0 - bp * 0.4), true)
 
-		draw_arc(pos, rad, 0.0, TAU, 48, Color(ArtPalette.GOLD.r, ArtPalette.GOLD.g, ArtPalette.GOLD.b, 0.72), 2.8, true)
-		SupercellDraw.draw_star(self, pos + Vector2(0.0, -14.0), 15.0 * pulse, 7.0 * pulse, 4, ArtPalette.GOLD, Color(0.28, 0.18, 0.04, 0.55), 1.6, _anim_t * 1.4)
-		SupercellDraw.draw_outlined_text(self, font, pos + Vector2(0.0, 26.0), "登岸浅滩", 18, ArtPalette.GOLD, ArtPalette.SOFT_OUTLINE_OCEAN, 3)
-	else:
-		draw_arc(pos, rad * 0.96, 0.0, TAU, 40, Color(ArtPalette.S1_SHORE_FOAM.r, ArtPalette.S1_SHORE_FOAM.g, ArtPalette.S1_SHORE_FOAM.b, 0.26), 1.6, true)
-		SupercellDraw.draw_outlined_text(self, font, pos + Vector2(0.0, 22.0), "登岸浅滩", 13, Color(0.95, 1.0, 1.0, 0.72), ArtPalette.SOFT_OUTLINE_OCEAN, 2)
+	draw_arc(pos, rad, 0.0, TAU, 44, Color(ArtPalette.GOLD.r, ArtPalette.GOLD.g, ArtPalette.GOLD.b, 0.68), 2.4, true)
+	SupercellDraw.draw_star(self, pos + Vector2(0.0, -14.0), 14.0 * pulse, 6.5 * pulse, 4, ArtPalette.GOLD, Color(0.28, 0.18, 0.04, 0.50), 1.5, _anim_t * 1.4)
+	SupercellDraw.draw_outlined_text(self, font, pos + Vector2(0.0, 26.0), "登岸浅滩", 18, ArtPalette.GOLD, ArtPalette.SOFT_OUTLINE_OCEAN, 3)
 
 
 func _draw_bg_dna_silhouette(center: Vector2, length: float, rot: float) -> void:
